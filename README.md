@@ -49,6 +49,14 @@ defines for NAV_GOAL.
 - A direction flip targets the next waypoint in the new direction from the
   current leg, so the robot re-traces the route and never cuts a corner:
   from P it goes 2 → 1 → H; mid-leg toward 2 it goes back to 1.
+- A new game restarts the route at waypoint 0, outbound: the first stage from 1
+  to `in_game_stage - 1` (setup, initialization, countdown) after an in-game
+  stage. The end-of-game stage does not restart it, and neither does stage 0,
+  which a rebooted MCB sends mid-game until the referee's next game status.
+- Manual control does not change the target: REF_SYS does not carry the control
+  mode, so the node cannot see a takeover. On re-engaging, the robot drives
+  straight to the current target, which arrival and HP keep updating during the
+  takeover. Re-engage where that line is clear, or restart bringup at home.
 - Target changes are logged at INFO.
 
 Blue mirrors the red route (`x → −x`).

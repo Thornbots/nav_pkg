@@ -27,6 +27,7 @@ namespace
 
 constexpr int kInGame = 4;
 constexpr int kPreGame = 2;
+constexpr int kEndGame = 5;
 constexpr int kId = 7;  // any nonzero robot_id
 constexpr double kFull = 400.0;
 constexpr double kBand = 280.0;  // between retreat (221) and advance (396)
@@ -195,11 +196,11 @@ TEST(RouteCore, ReturningHomeIsAllowedInAnyStage)
 {
   RouteCore core(route_params());
   drive_out_to(core, 3);
-  feed(core, 0.0, -2.4, kLow, kPreGame);  // retreat: 3 -> 2
+  feed(core, 0.0, -2.4, kLow, kEndGame);  // retreat: 3 -> 2
   EXPECT_EQ(index_of(core), 2u);
-  feed(core, -2.4, kDoorwayY, kLow, kPreGame);
+  feed(core, -2.4, kDoorwayY, kLow, kEndGame);
   EXPECT_EQ(index_of(core), 1u);
-  feed(core, -5.25, kDoorwayY, kLow, kPreGame);
+  feed(core, -5.25, kDoorwayY, kLow, kEndGame);
   EXPECT_EQ(index_of(core), 0u);
 }
 
@@ -210,12 +211,62 @@ TEST(RouteCore, HeadingOutAgainWaitsForTheGame)
   feed(core, -5.25, kDoorwayY, kLow, kInGame);  // retreat, arrive at 1 -> 0
   feed(core, -5.25, -3.0, kLow, kInGame);
   EXPECT_EQ(index_of(core), 0u);
-  feed(core, -5.25, -3.0, kFull, kPreGame);  // healed, but not in game
+  feed(core, -5.25, -3.0, kFull, kEndGame);  // healed, but not in game
   EXPECT_EQ(index_of(core), 0u);
   EXPECT_EQ(core.direction(), -1);
   feed(core, -5.25, -3.0, kFull, kInGame);
   EXPECT_EQ(core.direction(), 1);
   EXPECT_EQ(index_of(core), 1u);
+}
+
+TEST(RouteCore, SecondGameStartsFromHomeThroughTheDoorway)
+{
+  RouteCore core(route_params());
+  drive_out_to(core, 3);  // game 1 ends holding at the pipes point, full HP
+  feed(core, 0.0, -2.4, kFull, kEndGame);
+  feed(core, -5.25, -3.0, kFull, 0);
+  EXPECT_EQ(index_of(core), 3u);  // neither stage says a new game is coming
+  for (const int stage : {1, 2, 3}) {
+    feed(core, -5.25, -3.0, kFull, stage);
+    EXPECT_EQ(index_of(core), 0u);
+    EXPECT_EQ(core.direction(), 1);
+  }
+  feed(core, -5.25, -3.0);
+  EXPECT_EQ(index_of(core), 1u);
+  EXPECT_DOUBLE_EQ(core.goal()->x, -5.25);
+  EXPECT_DOUBLE_EQ(core.goal()->y, kDoorwayY);
+}
+
+TEST(RouteCore, SecondGameResetsAReturningRoute)
+{
+  RouteCore core(route_params());
+  drive_out_to(core, 3);
+  feed(core, 0.0, -2.4, kLow);  // game 1 ends while returning, still far from home
+  ASSERT_EQ(core.direction(), -1);
+  feed(core, -5.25, -3.0, kBand, kPreGame);
+  EXPECT_EQ(core.direction(), 1);
+  EXPECT_EQ(index_of(core), 0u);
+}
+
+TEST(RouteCore, SecondGameKeepsTheFirstTeam)
+{
+  RouteCore core(route_params());
+  feed(core, 5.25, -3.0, kFull, kInGame, true);
+  feed(core, 5.25, -3.0, kFull, kPreGame, false);
+  EXPECT_DOUBLE_EQ(core.goal()->x, 5.25);
+}
+
+TEST(RouteCore, RefereeDropoutInGameKeepsTheRoute)
+{
+  RouteCore core(route_params());
+  drive_out_to(core, 1);
+  ASSERT_EQ(index_of(core), 2u);
+  core.on_ref_sys(0, false, 0.0, kPreGame);  // unassigned
+  feed(core, -4.0, kDoorwayY, kFull, 0);  // assigned, but no game status yet
+  EXPECT_EQ(index_of(core), 2u);
+  feed(core, -4.0, kDoorwayY);
+  EXPECT_EQ(index_of(core), 2u);
+  EXPECT_EQ(core.direction(), 1);
 }
 
 TEST(RouteCore, HysteresisBandKeepsDirection)

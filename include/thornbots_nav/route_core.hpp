@@ -52,7 +52,8 @@ public:
   // Validates; throws std::invalid_argument.
   explicit RouteCore(RouteParams params);
 
-  // Ignores robot_id 0 (unassigned); the first assigned team is held.
+  // Ignores robot_id 0 (unassigned); the first assigned team is held. The first pre-game
+  // stage (1 to in_game_stage - 1) after a game restarts the route at home, outbound.
   void on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage);
   void on_pose(double x, double y);
 
@@ -69,6 +70,7 @@ private:
   bool is_blue_{false};
   double hp_{0.0};
   int stage_{0};
+  bool played_{false};  // in game since the route last (re)started
   double x_{0.0};
   double y_{0.0};
   std::size_t target_{0};
