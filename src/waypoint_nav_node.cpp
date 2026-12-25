@@ -141,6 +141,12 @@ private:
 
   void log_target()
   {
+    if (core_ && core_->off_route()) {
+      RCLCPP_ERROR_THROTTLE(
+        get_logger(), *get_clock(), 15000,
+        "NO NAV_GOAL: the robot is not on the route, so a waypoint could be behind a wall. "
+        "The MCB holds its last goal. Drive onto a leg of the route to resume");
+    }
     const auto goal = this->goal();
     if (!goal || (last_index_ && *last_index_ == goal->index)) {
       return;

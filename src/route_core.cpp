@@ -101,16 +101,74 @@ void RouteCore::on_pose(double x, double y)
 
 std::optional<Goal> RouteCore::goal() const
 {
-  if (!have_ref_ || !have_pose_) {
+  if (!have_ref_ || !have_pose_ || !joined_) {
     return std::nullopt;
   }
-  const double sign = is_blue_ ? -1.0 : 1.0;
-  return Goal{sign * p_.x[target_], p_.y[target_], target_};
+  return Goal{leg_x(target_), p_.y[target_], target_};
+}
+
+bool RouteCore::arrived(std::size_t i) const
+{
+  return std::hypot(x_ - leg_x(i), y_ - p_.y[i]) <= p_.tolerance_m[i];
+}
+
+// Every pose the route itself can produce between leaving `from` anywhere within its
+// tolerance and reaching `to`: the convex hull of that disc and the point `to`. The
+// straight line from any pose in it to `to` stays in it, so joining there drives
+// nowhere the route would not. No margin is added: the doorway has none to give.
+bool RouteCore::on_leg(std::size_t from, std::size_t to) const
+{
+  if (arrived(from)) {
+    return true;
+  }
+  const double ax = leg_x(from) - leg_x(to), ay = p_.y[from] - p_.y[to];
+  const double length = std::hypot(ax, ay);
+  const double r = p_.tolerance_m[from];
+  if (length <= r) {
+    return false;
+  }
+  // Cone from `to`, tangent to the disc, up to the tangent points.
+  const double px = x_ - leg_x(to), py = y_ - p_.y[to];
+  const double along = (px * ax + py * ay) / length;
+  const double across = std::abs(px * ay - py * ax) / length;
+  const double tangent = std::sqrt(length * length - r * r);
+  return along >= 0.0 && along <= tangent * tangent / length && across * tangent <= along * r;
+}
+
+// Choose the first target. A process that starts mid-game may be a replacement for one
+// that died, so the robot can be anywhere: wait until it is on the route.
+bool RouteCore::join()
+{
+  if (stage_ > 0 && stage_ < p_.in_game_stage) {
+    return true;  // before a game the robot is at home: waypoint 0, outbound
+  }
+  const bool returning = hp_ <= p_.retreat_hp_ratio * p_.max_hp;
+  const auto start = [&](std::size_t target) {
+      target_ = target;
+      direction_ = returning ? -1 : 1;
+      played_ = true;  // so the next pre-game stage restarts the route at home
+      return true;
+    };
+  for (std::size_t i = 0; i < p_.x.size(); ++i) {
+    if (arrived(i)) {
+      return start(i);
+    }
+  }
+  for (std::size_t i = 0; i + 1 < p_.x.size(); ++i) {
+    const bool out = on_leg(i, i + 1), back = on_leg(i + 1, i);
+    if (out || back) {
+      return start((returning ? back : !out) ? i : i + 1);
+    }
+  }
+  return false;
 }
 
 void RouteCore::step()
 {
   if (!have_ref_ || !have_pose_) {
+    return;
+  }
+  if (!joined_ && !(joined_ = join())) {
     return;
   }
   const bool in_game = stage_ == p_.in_game_stage;
@@ -134,9 +192,7 @@ void RouteCore::step()
   if (next < 0 || next > last || (direction_ > 0 && !in_game)) {
     return;
   }
-  const double sign = is_blue_ ? -1.0 : 1.0;
-  const double dist = std::hypot(x_ - sign * p_.x[target_], y_ - p_.y[target_]);
-  if (dist <= p_.tolerance_m[target_]) {
+  if (arrived(target_)) {
     target_ = static_cast<std::size_t>(next);
   }
 }
