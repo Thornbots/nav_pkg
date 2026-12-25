@@ -79,6 +79,15 @@ void RouteCore::on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage
   have_ref_ = true;
   hp_ = hp;
   stage_ = game_stage;
+  // A stage before the game, seen after one, starts the next game's route. Stage 0 does
+  // not count: a rebooted MCB sends it mid-game until the referee's next game status.
+  if (stage_ == p_.in_game_stage) {
+    played_ = true;
+  } else if (played_ && stage_ > 0 && stage_ < p_.in_game_stage) {
+    played_ = false;
+    target_ = 0;
+    direction_ = 1;
+  }
   step();
 }
 
