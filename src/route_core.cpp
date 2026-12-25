@@ -67,10 +67,16 @@ RouteCore::RouteCore(RouteParams params)
   validate(p_);
 }
 
-void RouteCore::on_ref_sys(bool is_blue, double hp, int game_stage)
+void RouteCore::on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage)
 {
+  // ID 0 is unassigned: its team, HP and stage are not measurements.
+  if (robot_id == 0) {
+    return;
+  }
+  if (!have_ref_) {
+    is_blue_ = is_blue;  // held for the run, as localization holds its team start
+  }
   have_ref_ = true;
-  is_blue_ = is_blue;
   hp_ = hp;
   stage_ = game_stage;
   step();

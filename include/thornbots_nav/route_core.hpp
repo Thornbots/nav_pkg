@@ -52,10 +52,11 @@ public:
   // Validates; throws std::invalid_argument.
   explicit RouteCore(RouteParams params);
 
-  void on_ref_sys(bool is_blue, double hp, int game_stage);
+  // Ignores robot_id 0 (unassigned); the first assigned team is held.
+  void on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage);
   void on_pose(double x, double y);
 
-  // Empty until both a REF_SYS and a pose have arrived (the team is unknown before).
+  // Empty until an assigned REF_SYS and a pose have arrived (the team is unknown before).
   std::optional<Goal> goal() const;
   int direction() const {return direction_;}
 
