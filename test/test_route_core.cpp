@@ -27,6 +27,7 @@ namespace
 
 constexpr int kInGame = 4;
 constexpr int kPreGame = 2;
+constexpr int kId = 7;  // any nonzero robot_id
 constexpr double kFull = 400.0;
 constexpr double kBand = 280.0;  // between retreat (221) and advance (396)
 constexpr double kLow = 200.0;
@@ -53,7 +54,7 @@ void feed(
   bool blue = false)
 {
   core.on_pose(x, y);
-  core.on_ref_sys(blue, hp, stage);
+  core.on_ref_sys(kId, blue, hp, stage);
 }
 
 std::size_t index_of(const RouteCore & core)
@@ -74,14 +75,43 @@ TEST(RouteCore, NoGoalUntilBothInputsArrive)
 {
   RouteCore core(route_params());
   EXPECT_FALSE(core.goal());
-  core.on_ref_sys(false, kFull, kInGame);
+  core.on_ref_sys(kId, false, kFull, kInGame);
   EXPECT_FALSE(core.goal());
 
   RouteCore other(route_params());
   other.on_pose(-5.25, -3.0);
   EXPECT_FALSE(other.goal());
-  other.on_ref_sys(false, kFull, kInGame);
+  other.on_ref_sys(kId, false, kFull, kInGame);
   EXPECT_TRUE(other.goal());
+}
+
+TEST(RouteCore, UnassignedPacketDoesNotStartTheRoute)
+{
+  RouteCore core(route_params());
+  core.on_pose(5.25, -3.0);
+  core.on_ref_sys(0, false, 0.0, 0);
+  EXPECT_FALSE(core.goal());
+  core.on_ref_sys(kId, true, kFull, kInGame);
+  EXPECT_DOUBLE_EQ(core.goal()->x, 5.25);
+}
+
+TEST(RouteCore, UnassignedPacketKeepsTeamHpAndStage)
+{
+  RouteCore core(route_params());
+  feed(core, 5.25, -3.0, kFull, kInGame, true);
+  core.on_ref_sys(0, false, 0.0, 0);
+  EXPECT_DOUBLE_EQ(core.goal()->x, 5.25);
+  EXPECT_EQ(core.direction(), 1);
+  core.on_pose(5.25, kDoorwayY);  // still in game, so arrival advances
+  EXPECT_EQ(index_of(core), 2u);
+}
+
+TEST(RouteCore, FirstAssignedTeamIsHeld)
+{
+  RouteCore core(route_params());
+  feed(core, 0.0, 0.0, kFull, kInGame, true);
+  drive_out_to(core, 0);  // feeds assigned red packets
+  EXPECT_DOUBLE_EQ(core.goal()->x, 5.25);
 }
 
 TEST(RouteCore, StartsAtHomeOutbound)

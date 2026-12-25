@@ -27,12 +27,12 @@ From the robot stack, pass `nav_route:=square` to `auto.launch.py`.
 
 | Topic | Type | QoS | Direction |
 | --- | --- | --- | --- |
-| `/dji_serial_bridge/ref_sys` | `dji_serial_bridge/msg/RefSysStatus` | SensorData | in: `game_stage`, `robot_hp`, `is_on_blue_team` |
+| `/dji_serial_bridge/ref_sys` | `dji_serial_bridge/msg/RefSysStatus` | SensorData | in: `robot_id`, `game_stage`, `robot_hp`, `is_on_blue_team` |
 | `/mcb/navigation_odom` | `nav_msgs/msg/Odometry` | reliable, depth 10 | in: `pose.position` x/y |
 | `/dji_serial_bridge/nav_goal` | `geometry_msgs/msg/PointStamped` | reliable, depth 10 | out, at `rate_hz` |
 
-Nothing is published until both a REF_SYS and an odometry message have arrived
-(the team is unknown before then). The goal's `header.stamp` is `now()`, `z` is 0
+Nothing is published until both a REF_SYS with a nonzero `robot_id` and an
+odometry message have arrived (the team is unknown before then). The goal's `header.stamp` is `now()`, `z` is 0
 and `frame_id` is `map` by default, the frame `mcb_relay` uses for absolute RELOCALIZE and the
 [wire owner](../ros2_dji_serial_bridge/UART_PROTOCOL.md#nav_goal-id0--navigation-goal)
 defines for NAV_GOAL.
@@ -52,6 +52,14 @@ defines for NAV_GOAL.
 - Target changes are logged at INFO.
 
 Blue mirrors the red route (`x → −x`).
+
+`robot_id` 0 means unassigned, not red, and the whole packet is ignored. HP and
+game stage in it are not measurements either: the firmware takes HP, like the
+ID, from the referee's robot status, so its 0 HP would send the robot home.
+After an assignment the route keeps the last assigned HP and stage until the
+next assigned packet. The first assigned team is held for the run, as
+[localization does](../sentry_localization/README.md#initial-field-position); restart bringup to
+change teams.
 
 ## Red route
 

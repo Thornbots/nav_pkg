@@ -78,3 +78,54 @@ def test_arrival_uses_held_position():
             process.wait(timeout=5)
         node.destroy_node()
         rclpy.shutdown()
+
+
+def test_unassigned_referee_packets_are_ignored():
+    rclpy.init()
+    node = rclpy.create_node('unassigned_referee_test')
+    goals = []
+    node.create_subscription(PointStamped, '/dji_serial_bridge/nav_goal', goals.append, 10)
+    ref = node.create_publisher(
+        RefSysStatus, '/dji_serial_bridge/ref_sys', qos_profile_sensor_data)
+    held = node.create_publisher(Odometry, '/mcb/navigation_odom', 10)
+    executable = Path(get_package_prefix('thornbots_nav')) / 'lib/thornbots_nav/waypoint_nav'
+    config = Path(get_package_share_directory('thornbots_nav')) / 'config/route.yaml'
+    process = subprocess.Popen([str(executable), '--ros-args', '--params-file', str(config)])
+
+    def spin(status, duration=.5):
+        end = time.monotonic() + duration
+        message = Odometry()
+        message.header.frame_id = 'map'
+        message.pose.pose.position.x, message.pose.pose.position.y = 5.25, -3.
+        while time.monotonic() < end:
+            assert process.poll() is None
+            ref.publish(status)
+            held.publish(message)
+            rclpy.spin_once(node, timeout_sec=.02)
+
+    try:
+        deadline = time.monotonic() + 10
+        while not ref.get_subscription_count() or not held.get_subscription_count():
+            assert time.monotonic() < deadline
+            rclpy.spin_once(node, timeout_sec=.02)
+        unassigned = RefSysStatus()
+        spin(unassigned, 1.)
+        assert not goals
+        blue = RefSysStatus()
+        blue.robot_id, blue.is_on_blue_team = 7, True
+        blue.robot_hp, blue.game_stage = 400, 4
+        spin(blue)
+        assert abs(goals[-1].point.x - 5.25) < 1e-9
+        goals.clear()
+        spin(unassigned)
+        assert goals
+        assert all(abs(goal.point.x - 5.25) < 1e-9 for goal in goals)
+    finally:
+        process.send_signal(signal.SIGINT)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        node.destroy_node()
+        rclpy.shutdown()

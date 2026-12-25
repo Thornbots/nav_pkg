@@ -73,7 +73,7 @@ public:
       "/dji_serial_bridge/ref_sys", rclcpp::SensorDataQoS(),
       [this](RefSysStatus::ConstSharedPtr m) {
         if (core_) {
-          core_->on_ref_sys(m->is_on_blue_team, m->robot_hp, m->game_stage);
+          core_->on_ref_sys(m->robot_id, m->is_on_blue_team, m->robot_hp, m->game_stage);
         }
         log_target();
       });
