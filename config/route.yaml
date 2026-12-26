@@ -1,6 +1,7 @@
 # Red-team field coordinates (metres); blue mirrors x -> -x.
 # Index 0 = H (Starting Zone centre), 1 = north out of the zone on the doorway
-# centreline, 2 = east through the 0.745 m doorway, 3 = P (pipes point).
+# centreline, 2 = east through the doorway (0.915 m nominal, workspace
+# docs/rules/season2-geometry.md), 3 = P (pipes point).
 # Floats must keep a decimal point: ROS rejects an integer for a double.
 waypoint_nav:
   ros__parameters:
