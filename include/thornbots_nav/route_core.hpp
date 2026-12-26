@@ -57,12 +57,19 @@ public:
   void on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage);
   void on_pose(double x, double y);
 
-  // Empty until an assigned REF_SYS and a pose have arrived (the team is unknown before).
+  // Empty until an assigned REF_SYS and a pose have arrived (the team is unknown before),
+  // and while off_route().
   std::optional<Goal> goal() const;
   int direction() const {return direction_;}
+  // Both inputs have arrived, but no waypoint is known to be reachable in a straight line.
+  bool off_route() const {return have_ref_ && have_pose_ && !joined_;}
 
 private:
   void step();
+  bool join();
+  double leg_x(std::size_t i) const {return is_blue_ ? -p_.x[i] : p_.x[i];}
+  bool arrived(std::size_t i) const;
+  bool on_leg(std::size_t from, std::size_t to) const;
 
   RouteParams p_;
   bool have_ref_{false};
@@ -70,6 +77,7 @@ private:
   bool is_blue_{false};
   double hp_{0.0};
   int stage_{0};
+  bool joined_{false};  // target_ is known to be safe to drive to
   bool played_{false};  // in game since the route last (re)started
   double x_{0.0};
   double y_{0.0};

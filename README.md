@@ -39,7 +39,9 @@ defines for NAV_GOAL.
 
 ## Behavior
 
-- Start at waypoint 0, outbound (+1).
+- Before a game (stages 1 to `in_game_stage - 1`), start at waypoint 0, outbound (+1).
+- In any other stage the process may be [replacing one that died](#restarting-mid-game),
+  so it joins the route where the robot is, or sends nothing.
 - HP above `advance_hp_ratio * max_hp` selects outbound; at or below
   `retreat_hp_ratio * max_hp` selects returning; in between keeps the current
   direction (hysteresis).
@@ -60,6 +62,24 @@ defines for NAV_GOAL.
 - Target changes are logged at INFO.
 
 Blue mirrors the red route (`x → −x`).
+
+### Restarting mid-game
+
+A process whose first assigned REF_SYS is not from before a game joins at its first pose:
+
+- Within a waypoint's tolerance: from that waypoint, as if it had just arrived.
+- Between two waypoints: to the leg's far end when outbound, back to its near end when
+  returning. It joins only where the route itself can put the robot: the convex hull of one
+  end's tolerance circle and the other end. The straight line to the target stays in that
+  hull, so it crosses no wall and cuts no corner that the route does not.
+- Anywhere else: no NAV_GOAL, and `NO NAV_GOAL` in the log every 15 s. The MCB holds the
+  last goal it got, so it normally finishes that leg, and the route resumes there. After a
+  shove or a manual takeover, drive onto a leg.
+
+HP between the two thresholds does not say which way the old process was going; it joins
+outbound. A robot that starts a run off the route in game, or with no game stage (0), also
+gets no goal until it is on the route; `route:=square` is unaffected, and a new process
+starts a new square, so do not respawn that one.
 
 `robot_id` 0 means unassigned, not red, and the whole packet is ignored. HP and
 game stage in it are not measurements either: the firmware takes HP, like the

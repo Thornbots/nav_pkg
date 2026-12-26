@@ -55,7 +55,7 @@ def test_arrival_uses_held_position():
             spin(.02)
         status = RefSysStatus()
         status.robot_id = 7
-        status.robot_hp, status.game_stage = 400, 4
+        status.robot_hp, status.game_stage = 400, 2  # before the game: start at home
         node.create_timer(.05, lambda: ref.publish(status))
         ref.publish(status)
         spin()
@@ -64,6 +64,7 @@ def test_arrival_uses_held_position():
         pose(held, -4., -3.)
         assert goals[-1].header.frame_id == 'map'
         assert abs(goals[-1].point.y + 3.) < 1e-9
+        status.game_stage = 4
         pose(local, -5.25, -3.)
         pose(held, -5.25, -3., frame='nav_odom')
         assert abs(goals[-1].point.y + 3.) < 1e-9
@@ -125,6 +126,62 @@ def test_unassigned_referee_packets_are_ignored():
         try:
             process.wait(timeout=5)
         except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+def test_node_killed_mid_route_resumes_the_leg_it_was_on():
+    rclpy.init()
+    node = rclpy.create_node('restart_test')
+    goals = []
+    node.create_subscription(PointStamped, '/dji_serial_bridge/nav_goal', goals.append, 10)
+    ref = node.create_publisher(
+        RefSysStatus, '/dji_serial_bridge/ref_sys', qos_profile_sensor_data)
+    held = node.create_publisher(Odometry, '/mcb/navigation_odom', 10)
+    executable = Path(get_package_prefix('thornbots_nav')) / 'lib/thornbots_nav/waypoint_nav'
+    config = Path(get_package_share_directory('thornbots_nav')) / 'config/route.yaml'
+    processes = []
+
+    def start():
+        processes.append(subprocess.Popen(
+            [str(executable), '--ros-args', '--params-file', str(config)]))
+
+    def drive(x, y, wanted=None, timeout=10.):
+        """Hold a pose until the wanted goal arrives, or for the timeout; return the goals."""
+        goals.clear()
+        status = RefSysStatus()
+        status.robot_id, status.robot_hp, status.game_stage = 7, 400, 4
+        message = Odometry()
+        message.header.frame_id = 'map'
+        message.pose.pose.position.x, message.pose.pose.position.y = x, y
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            assert processes[-1].poll() is None
+            ref.publish(status)
+            held.publish(message)
+            rclpy.spin_once(node, timeout_sec=.02)
+            if wanted and goals and (goals[-1].point.x, goals[-1].point.y) == wanted:
+                break
+        return [(goal.point.x, goal.point.y) for goal in goals]
+
+    try:
+        start()
+        assert drive(-5.25, -3., (-5.25, -.55))[-1] == (-5.25, -.55)
+        assert drive(-5.25, -.55, (-2.4, -.55))[-1] == (-2.4, -.55)
+        processes[-1].kill()
+        processes[-1].wait(timeout=5)
+        start()
+        # Only ever the doorway: one goal at waypoint 0 would turn it into the wall.
+        assert set(drive(-4., -.55, (-2.4, -.55))) == {(-2.4, -.55)}
+        processes[-1].kill()
+        processes[-1].wait(timeout=5)
+        start()
+        assert drive(-2.4, -3., timeout=3.) == []  # behind a wall: no goal
+        assert drive(-2.4, -.55, (0., -2.4))[-1] == (0., -2.4)
+    finally:
+        for process in processes:
             process.kill()
             process.wait(timeout=5)
         node.destroy_node()
