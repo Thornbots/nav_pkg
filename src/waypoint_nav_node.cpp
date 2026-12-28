@@ -14,6 +14,7 @@
 
 // Publishes the current route waypoint as the MCB's NAV_GOAL; see README.md.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -22,10 +23,12 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "dji_serial_bridge/msg/ref_sys_status.hpp"
 #include "geometry_msgs/msg/point_stamped.hpp"
+#include "geometry_msgs/msg/pose_array.hpp"
 #include "std_msgs/msg/header.hpp"
 #include "nav2_map_server/map_io.hpp"
 #include "nav2_msgs/action/compute_path_to_pose.hpp"
@@ -187,11 +190,74 @@ private:
     planned.plan_timeout = number("plan_timeout_s");
     planned.retry_period = number("retry_period_s");
     planned.fallback_delay = number("fallback_delay_s");
-    planned_.emplace(*route, legs, planned);
+    // Positions of the other robots in the map frame; empty ignores them.
+    const auto robots_topic = declare_parameter("robots_topic", std::string(""));
+    std::optional<ObstacleParams> obstacles;
+    if (!robots_topic.empty()) {
+      obstacles.emplace();
+      obstacles->radius = number("robot_radius_m");
+      obstacles->timeout = number("robot_timeout_s");
+      obstacles->confirm = number("robot_confirm_s");
+      obstacles->lookahead = number("robot_lookahead_m");
+      obstacles->max_detour = number("max_detour_m");
+      obstacles->retry = number("detour_retry_s");
+    }
+    planned_.emplace(*route, legs, planned, obstacles);
+    if (obstacles) {
+      robots_sub_ = create_subscription<geometry_msgs::msg::PoseArray>(
+        robots_topic, 10, [this](geometry_msgs::msg::PoseArray::ConstSharedPtr m) {
+          on_robots(*m);
+        });
+    }
     map_dir_ = declare_parameter("planning_map_dir", std::string(""));
     map_pub_ = create_publisher<nav_msgs::msg::OccupancyGrid>(
       "/planning/map", rclcpp::QoS(1).reliable().transient_local());
     planner_ = rclcpp_action::create_client<ComputePath>(this, "compute_path_to_pose");
+  }
+
+  void on_robots(const geometry_msgs::msg::PoseArray & message)
+  {
+    if (message.header.frame_id != frame_id_) {
+      RCLCPP_ERROR_THROTTLE(
+        get_logger(), *get_clock(), 15000, "Ignoring robots in frame '%s', expected '%s'",
+        message.header.frame_id.c_str(), frame_id_.c_str());
+      return;
+    }
+    std::vector<Point> robots;
+    for (const auto & pose : message.poses) {
+      if (std::isfinite(pose.position.x) && std::isfinite(pose.position.y)) {
+        robots.push_back({pose.position.x, pose.position.y});
+      }
+    }
+    planned_->on_robots(robots, rclcpp::Time(message.header.stamp).seconds());
+  }
+
+  // The field, with the cells the robots cover blocked.
+  void publish_map(const std::vector<Disc> & robots)
+  {
+    auto map = map_;
+    const auto & info = map.info;
+    for (const auto & robot : robots) {
+      const auto cell = [&](double v, double origin, std::uint32_t size) {
+          return static_cast<std::uint32_t>(
+            std::clamp(std::floor((v - origin) / info.resolution), 0.0, size - 1.0));
+        };
+      const auto & c = robot.centre;
+      const auto & o = info.origin.position;
+      const auto last_row = cell(c.y + robot.radius, o.y, info.height);
+      const auto last_col = cell(c.x + robot.radius, o.x, info.width);
+      for (auto row = cell(c.y - robot.radius, o.y, info.height); row <= last_row; ++row) {
+        for (auto col = cell(c.x - robot.radius, o.x, info.width); col <= last_col; ++col) {
+          const Point p{o.x + (col + 0.5) * info.resolution, o.y + (row + 0.5) * info.resolution};
+          if (distance(p, c) < robot.radius) {
+            map.data[static_cast<std::size_t>(row) * info.width + col] = 100;
+          }
+        }
+      }
+    }
+    map.header.stamp = now();
+    map_pub_->publish(map);
+    map_has_robots_ = !robots.empty();
   }
 
   // Once the team is known. The planner gets the grid the legs are checked on.
@@ -218,8 +284,8 @@ private:
         map.info.resolution, {map.info.origin.position.x, map.info.origin.position.y},
         map.info.width, map.info.height, blocked));
     map.header.frame_id = frame_id_;
-    map.header.stamp = now();
-    map_pub_->publish(map);
+    map_ = std::move(map);
+    publish_map({});
     RCLCPP_INFO(get_logger(), "Planning on %s", file.c_str());
   }
 
@@ -228,6 +294,9 @@ private:
     if (!planner_->action_server_is_ready()) {
       planned_->on_plan_failed(request.id, "the Nav2 planner is not running");
       return;
+    }
+    if (map_has_robots_ || !request.discs.empty()) {
+      publish_map(request.discs);
     }
     ComputePath::Goal goal;
     goal.use_start = true;
@@ -265,9 +334,10 @@ private:
             text += point;
           }
           RCLCPP_INFO(
-            get_logger(), "Planned in %.0f ms, %s:%s",
+            get_logger(), "Planned in %.0f ms, %s, around %zu robots:%s",
             1e3 * rclcpp::Duration(result.result->planning_time).seconds(),
-            planned_->direction() > 0 ? "outbound" : "returning", text.c_str());
+            planned_->direction() > 0 ? "outbound" : "returning", planned_->avoided(),
+            text.c_str());
         }
       };
     planner_->async_send_goal(goal, options);
@@ -350,6 +420,9 @@ private:
   PlannedRoute::Source last_source_{PlannedRoute::Source::kNone};
   std::string map_dir_;
   bool map_tried_{false};
+  nav_msgs::msg::OccupancyGrid map_;
+  bool map_has_robots_{false};
+  rclcpp::Subscription<geometry_msgs::msg::PoseArray>::SharedPtr robots_sub_;
   rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr map_pub_;
   rclcpp_action::Client<ComputePath>::SharedPtr planner_;
   std::string frame_id_;

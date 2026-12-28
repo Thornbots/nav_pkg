@@ -37,9 +37,11 @@ constexpr double kTick = 0.1;
 // Nav2 played by plan(). Every step checks the chassis against the map.
 struct Drive
 {
-  explicit Drive(Point start, Doorway door = {}, bool with_map = true)
+  explicit Drive(
+    Point start, Doorway door = {}, bool with_map = true,
+    std::optional<ObstacleParams> obstacles = std::nullopt)
   : grid(make_grid(field_shapes(door))), checker(leg_params(), grid),
-    route(match_route(), leg_params(), planned_params()), robot(start)
+    route(match_route(), leg_params(), planned_params(), obstacles), robot(start)
   {
     if (with_map) {
       route.set_map(grid);
@@ -55,10 +57,15 @@ struct Drive
   void tick()
   {
     feed();
+    if (seen) {
+      route.on_robots(others, now);
+    }
     if (const auto request = route.poll(now)) {
       requests.push_back(*request);
       if (nav2_alive) {
-        const auto path = plan(grid, request->start, request->goal);
+        auto field = grid;
+        field.set_discs(request->discs);
+        const auto path = plan(field, request->start, request->goal);
         path.empty() ? route.on_plan_failed(request->id, "no path") :
         static_cast<void>(route.on_plan(request->id, path));
       }
@@ -77,6 +84,9 @@ struct Drive
         robot.y += (held->y - robot.y) * step / gap;
       }
       least = std::min(least, checker.margin(robot));
+      for (const auto & other : others) {
+        closest = std::min(closest, distance(robot, other));
+      }
     }
   }
 
@@ -97,7 +107,9 @@ struct Drive
   Point robot;
   int id{7}, stage{kInGame};
   double hp{400.0}, now{100.0}, least{10.0};
-  bool nav2_alive{true}, moving{true};
+  bool nav2_alive{true}, moving{true}, seen{true};
+  std::vector<Point> others;
+  double closest{10.0};
   std::optional<Point> held;
   std::vector<PlanRequest> requests;
 };
@@ -338,6 +350,132 @@ TEST(PlannedRoute, UnassignedAndUnknownInputsSendNothing)
   EXPECT_FALSE(route.poll(0.1));
   EXPECT_FALSE(route.is_blue());
   EXPECT_FALSE(route.goal());
+}
+
+Drive with_robots(std::vector<Point> others, Point start = kHome)
+{
+  Drive run(start, {}, true, obstacle_params());
+  run.others = std::move(others);
+  return run;
+}
+
+// On the straight leg from the doorway to the pipes, with floor on either side.
+constexpr Point kInTheWay{-1.6, -1.2};
+
+TEST(PlannedRoute, GoesAroundARobotOnTheRoute)
+{
+  auto run = with_robots({kInTheWay});
+  EXPECT_TRUE(run.drive_to(kPipes));
+  EXPECT_EQ(run.route.avoided(), 1u);
+  EXPECT_GE(run.least, 0.0);
+  // Two 0.60 m squares, both face on, touch at 0.60 m.
+  EXPECT_GE(run.closest, 0.70);
+  run.hp = 100.0;
+  EXPECT_TRUE(run.drive_to(kHome));
+  EXPECT_GE(run.closest, 0.70);
+}
+
+TEST(PlannedRoute, GoesAroundARobotOnlyWhenAsked)
+{
+  Drive run(kHome);
+  run.others = {kInTheWay};
+  EXPECT_TRUE(run.drive_to(kPipes));
+  EXPECT_EQ(run.requests.size(), 1u);
+  EXPECT_LT(run.closest, 0.6);
+}
+
+TEST(PlannedRoute, RobotsOffTheRouteOrFarAheadChangeNothing)
+{
+  auto run = with_robots({{-2.0, 1.0}, {3.0, 0.0}});
+  EXPECT_TRUE(run.drive_to(kPipes));
+  EXPECT_EQ(run.requests.size(), 1u);
+  auto far = with_robots({kPipes});
+  far.moving = false;
+  for (int i = 0; i < 30; ++i) {
+    far.tick();
+  }
+  EXPECT_EQ(far.requests.size(), 1u);
+}
+
+TEST(PlannedRoute, WithNoWayRoundItDrivesThePlanItHas)
+{
+  auto run = with_robots({{-3.5, -0.55}});  // fills the doorway
+  Drive alone(kHome);
+  for (int i = 0; i < 60; ++i) {
+    run.tick();
+    alone.tick();
+    ASSERT_EQ(run.route.goal().has_value(), alone.route.goal().has_value());
+    EXPECT_EQ(run.route.source(), alone.route.source());
+    if (run.route.goal()) {
+      EXPECT_LT(distance(*run.route.goal(), *alone.route.goal()), 1e-9);
+    }
+  }
+  EXPECT_EQ(run.route.avoided(), 0u);
+  EXPECT_GT(run.requests.size(), 1u);
+  EXPECT_LT(run.requests.size(), 15u);  // it asks in bursts, not at every tick
+}
+
+TEST(PlannedRoute, APassingRobotOrAnOldReportCausesNoDetour)
+{
+  auto run = with_robots({});
+  run.moving = false;
+  run.robot = {-2.4, -0.55};
+  run.tick();
+  run.others = {kInTheWay};
+  for (int i = 0; i < 4; ++i) {
+    run.tick();
+  }
+  run.others.clear();
+  for (int i = 0; i < 20; ++i) {
+    run.tick();
+  }
+  EXPECT_EQ(run.requests.size(), 1u);
+  run.others = {kInTheWay};
+  run.tick();
+  run.seen = false;  // the tracker died with a robot in view
+  for (int i = 0; i < 20; ++i) {
+    run.tick();
+  }
+  EXPECT_LE(run.requests.size(), 2u);
+}
+
+TEST(PlannedRoute, ADetourThatIsTooLongIsNotTaken)
+{
+  auto limits = obstacle_params();
+  limits.max_detour = 0.01;
+  Drive run({-2.4, -0.55}, {}, true, limits);
+  run.others = {kInTheWay};
+  run.moving = false;
+  for (int i = 0; i < 30; ++i) {
+    run.tick();
+  }
+  EXPECT_GT(run.requests.size(), 1u);
+  EXPECT_EQ(run.route.avoided(), 0u);
+}
+
+TEST(PlannedRoute, ARetreatDuringADetourRequestIgnoresItsReply)
+{
+  auto run = with_robots({kInTheWay}, {-2.4, -0.55});
+  run.moving = false;
+  run.tick();
+  run.nav2_alive = false;
+  while (run.requests.size() < 2 && run.now < 110.0) {
+    run.tick();
+  }
+  ASSERT_EQ(run.requests.size(), 2u);
+  EXPECT_EQ(run.requests.back().discs.size(), 1u);
+  run.hp = 100.0;
+  run.tick();
+  const auto & old = run.requests[1];
+  EXPECT_FALSE(run.route.on_plan(old.id, {old.start, old.goal}));
+}
+
+TEST(PlannedRoute, RejectsBadObstacleParameters)
+{
+  auto p = obstacle_params();
+  p.radius = 0.0;
+  EXPECT_THROW(
+    PlannedRoute(match_route(), leg_params(), planned_params(), p), std::invalid_argument);
 }
 
 }  // namespace

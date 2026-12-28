@@ -16,7 +16,7 @@ import time
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from dji_serial_bridge.msg import RefSysStatus
-from geometry_msgs.msg import PointStamped
+from geometry_msgs.msg import PointStamped, Pose, PoseArray
 from nav_msgs.msg import Odometry
 import pytest
 import rclpy
@@ -63,6 +63,8 @@ class Stack:
         self.ref = self.node.create_publisher(
             RefSysStatus, '/dji_serial_bridge/ref_sys', qos_profile_sensor_data)
         self.held = self.node.create_publisher(Odometry, '/mcb/navigation_odom', 10)
+        self.robots = self.node.create_publisher(PoseArray, '/robots', 10)
+        self.others = []
         self.processes = []
 
     def nav(self, *extra):
@@ -93,6 +95,13 @@ class Stack:
         while time.monotonic() < end:
             self.ref.publish(status)
             self.held.publish(pose)
+            robots = PoseArray()
+            robots.header.frame_id = 'map'
+            robots.header.stamp = self.node.get_clock().now().to_msg()
+            for x, y in self.others:
+                robots.poses.append(Pose())
+                robots.poses[-1].position.x, robots.poses[-1].position.y = x, y
+            self.robots.publish(robots)
             rclpy.spin_once(self.node, timeout_sec=0.02)
             if self.goals and until(self.goals[-1]):
                 break
@@ -119,13 +128,9 @@ def planned(goal):
     return goal not in FIXED
 
 
-def test_drives_nav2_plans_and_survives_the_planner(stack):
-    planner = stack.planner()
-    stack.nav('planner:=nav2')
-    assert planned(stack.hold(-5.25, -3.0, 30, planned)[-1])
-
-    # Follow the goals to the far end, as the firmware would.
-    x, y, seen = -5.25, -3.0, []
+def follow(stack, x, y):
+    """Follow the goals to the far end, as the firmware would; return goals and poses."""
+    seen, poses = [], []
     for _ in range(400):
         goal = stack.hold(x, y, 5, lambda _: True)[-1]
         if goal not in seen:
@@ -133,9 +138,18 @@ def test_drives_nav2_plans_and_survives_the_planner(stack):
         gap = math.dist((x, y), goal)
         step = min(1.0, 0.15 / gap) if gap > 1e-6 else 0
         x, y = x + step * (goal[0] - x), y + step * (goal[1] - y)
+        poses.append((x, y))
         if math.dist((x, y), (0.0, -2.4)) < 0.05:
-            break
-    assert math.dist((x, y), (0.0, -2.4)) < 0.05, seen
+            return seen, poses
+    raise AssertionError(f'stopped at {(x, y)} after {seen}')
+
+
+def test_drives_nav2_plans_and_survives_the_planner(stack):
+    planner = stack.planner()
+    stack.nav('planner:=nav2')
+    assert planned(stack.hold(-5.25, -3.0, 30, planned)[-1])
+
+    seen, _ = follow(stack, -5.25, -3.0)
     assert seen[-1] == (0.0, -2.4)
 
     # Dead planner: the plan it already gave stands, and a new trip uses the fixed route.
@@ -147,6 +161,18 @@ def test_drives_nav2_plans_and_survives_the_planner(stack):
     # A respawned planner takes over again on the map it finds latched.
     stack.planner()
     assert planned(stack.hold(-1.0, -1.6, 30, planned, hp=100)[-1])
+
+
+def test_goes_around_a_robot(stack):
+    stack.planner()
+    stack.nav('planner:=nav2', 'robots_topic:=/robots')
+    stack.others = [(-1.6, -1.2)]
+    assert planned(stack.hold(-2.4, -0.55, 30, planned)[-1])
+    # Standing still first: the detour must come from the robot alone.
+    before = stack.goals[-1]
+    assert stack.hold(-2.4, -0.55, 10, lambda g: g != before)[-1] != before
+    _, poses = follow(stack, -2.4, -0.55)
+    assert min(math.dist(p, stack.others[0]) for p in poses) > 0.7
 
 
 def test_without_a_planner_it_drives_the_fixed_route(stack):

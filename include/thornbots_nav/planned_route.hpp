@@ -41,11 +41,26 @@ struct PlannedParams
 // Throws std::invalid_argument unless all are finite and > 0.
 void validate(const PlannedParams & params);
 
+// Planning around other robots. Defaults live in config/nav2.yaml.
+struct ObstacleParams
+{
+  double radius{0.0};      // m from a reported position that its robot may reach
+  double timeout{0.0};     // s a report stays valid
+  double confirm{0.0};     // s the route must stay blocked before planning a detour
+  double lookahead{0.0};   // m of the route ahead that is checked
+  double max_detour{0.0};  // m a detour may add
+  double retry{0.0};       // s before trying again when there is no way round
+};
+
+// Throws std::invalid_argument unless all are finite and > 0.
+void validate(const ObstacleParams & params);
+
 struct PlanRequest
 {
   std::uint64_t id;
   Point start;
   Point goal;
+  std::vector<Disc> discs{};  // to plan around, besides the map
 };
 
 class PlannedRoute
@@ -54,8 +69,11 @@ public:
   enum class Source {kNone, kPlan, kLastGoal, kFixed};
 
   // Drives between the first and last waypoint of `route`; the others are only for the
-  // fixed fallback. Validates; throws std::invalid_argument.
-  PlannedRoute(RouteParams route, LegParams legs, PlannedParams params);
+  // fixed fallback. Validates; throws std::invalid_argument. Without `obstacles` other
+  // robots are ignored.
+  PlannedRoute(
+    RouteParams route, LegParams legs, PlannedParams params,
+    std::optional<ObstacleParams> obstacles = std::nullopt);
 
   // The held team's field. Without one the fixed route runs unchecked, as planner:=fixed.
   void set_map(FieldGrid grid);
@@ -63,6 +81,8 @@ public:
 
   void on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage);
   void on_pose(double x, double y);
+  // Every other robot seen, replacing the last report. `stamp` is on poll()'s clock.
+  void on_robots(const std::vector<Point> & robots, double stamp);
 
   // Call at the publish rate: updates goal(), and returns a request to send if one is due.
   std::optional<PlanRequest> poll(double now);
@@ -76,6 +96,8 @@ public:
   Source source() const {return source_;}
   int direction() const {return mission_.direction();}
   const std::vector<Point> & legs() const {return legs_;}
+  // How many robots the driven plan goes around; 0 for a plan on the map alone.
+  std::size_t avoided() const {return avoided_;}
   // No goal, and not just waiting for the first replies.
   bool stuck() const {return !goal_ && (fallback_ || mission_.off_route());}
   // Why there is no planned route, or why the last one was dropped.
@@ -86,6 +108,9 @@ private:
   void follow_plan();
   std::optional<PlanRequest> request(double now);
   void choose_goal(double now);
+  std::optional<PlanRequest> detour(double now);
+  bool route_blocked() const;
+  double length_left() const;
 
   PlannedParams p_;
   LegParams leg_params_;
@@ -107,6 +132,14 @@ private:
   std::optional<double> next_request_;
   std::optional<double> waiting_since_;
   bool fallback_{false};
+
+  std::optional<ObstacleParams> obstacles_;
+  std::vector<Disc> robots_;
+  double robots_stamp_{0.0};
+  std::optional<LegPlanner> around_;  // planner_ and the robots of the pending detour
+  bool pending_detour_{false};
+  std::size_t avoided_{0};
+  std::optional<double> blocked_since_, detour_end_, next_detour_;
 
   std::optional<Point> goal_;
   Source source_{Source::kNone};

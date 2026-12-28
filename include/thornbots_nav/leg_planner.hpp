@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace thornbots_nav
@@ -32,6 +33,17 @@ struct Point
 };
 
 double distance(const Point & a, const Point & b);
+
+// A robot on the field, whichever way it faces.
+struct Disc
+{
+  Point centre;
+  double radius{0.0};
+};
+
+// Half the side of the largest axis-aligned square about `p` clear of the disc; negative
+// from inside it.
+double square_distance(const Point & p, const Disc & disc);
 
 // Occupancy with precomputed distances to blocked cells. Off the grid is blocked.
 class FieldGrid
@@ -48,6 +60,9 @@ public:
   double round(const Point & p) const;
   double resolution() const {return resolution_;}
 
+  // Blocked as well, until the next call.
+  void set_discs(std::vector<Disc> discs) {discs_ = std::move(discs);}
+
   static constexpr double kReach = 1.0;  // m
 
 private:
@@ -57,6 +72,7 @@ private:
   Point origin_;
   std::size_t width_, height_;
   std::vector<float> square_, round_;
+  std::vector<Disc> discs_;
 };
 
 // Metres. Defaults live in config/nav2.yaml.
@@ -107,6 +123,7 @@ public:
     const std::vector<Point> & path, const Point & goal) const;
 
   const LegParams & params() const {return p_;}
+  void set_discs(std::vector<Disc> discs) {grid_.set_discs(std::move(discs));}
 
 private:
   std::vector<Point> gap_corners(

@@ -206,5 +206,23 @@ TEST(LegPlanner, ImpassableDoorwayGivesNoLegs)
   EXPECT_TRUE(planner.legs(kHome, std::nullopt, {}, kPipes).empty());
 }
 
+TEST(SquareDistance, MatchesTheLargestSquareClearOfADisc)
+{
+  const Disc disc{{0.3, -0.2}, 0.45};
+  for (double x = -1.5; x <= 1.5; x += 0.093) {
+    for (double y = -1.5; y <= 1.5; y += 0.087) {
+      const double half = square_distance({x, y}, disc);
+      if (half <= 0.0) {
+        EXPECT_LE(distance({x, y}, disc.centre), disc.radius + 1e-9);
+        continue;
+      }
+      // From the disc's centre to the nearest point of that square is exactly the radius.
+      const double dx = std::max(0.0, std::abs(x - disc.centre.x) - half);
+      const double dy = std::max(0.0, std::abs(y - disc.centre.y) - half);
+      EXPECT_NEAR(std::hypot(dx, dy), disc.radius, 1e-9) << x << ", " << y;
+    }
+  }
+}
+
 }  // namespace
 }  // namespace thornbots_nav

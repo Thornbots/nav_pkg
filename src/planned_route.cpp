@@ -14,6 +14,7 @@
 
 #include "thornbots_nav/planned_route.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -45,11 +46,26 @@ void validate(const PlannedParams & p)
   }
 }
 
-PlannedRoute::PlannedRoute(RouteParams route, LegParams legs, PlannedParams params)
-: p_(params), leg_params_(legs), mission_(ends_of(route)), fixed_(std::move(route))
+void validate(const ObstacleParams & p)
+{
+  for (const double v : {p.radius, p.timeout, p.confirm, p.lookahead, p.max_detour, p.retry}) {
+    if (!std::isfinite(v) || !(v > 0.0)) {
+      throw std::invalid_argument("every obstacle parameter must be > 0");
+    }
+  }
+}
+
+PlannedRoute::PlannedRoute(
+  RouteParams route, LegParams legs, PlannedParams params,
+  std::optional<ObstacleParams> obstacles)
+: p_(params), leg_params_(legs), mission_(ends_of(route)), fixed_(std::move(route)),
+  obstacles_(obstacles)
 {
   validate(p_);
   validate(leg_params_);
+  if (obstacles_) {
+    validate(*obstacles_);
+  }
 }
 
 void PlannedRoute::set_map(FieldGrid grid)
@@ -71,11 +87,27 @@ void PlannedRoute::on_pose(double x, double y)
   fixed_.on_pose(x, y);
 }
 
+void PlannedRoute::on_robots(const std::vector<Point> & robots, double stamp)
+{
+  if (!obstacles_) {
+    return;
+  }
+  robots_.clear();
+  for (const auto & robot : robots) {
+    robots_.push_back({robot, obstacles_->radius});
+  }
+  robots_stamp_ = stamp;
+}
+
 // Also makes the reply to any request still out stale.
 void PlannedRoute::drop_plan(const std::string & why)
 {
   ++id_;
-  pending_ = false;
+  pending_ = pending_detour_ = false;
+  avoided_ = 0;
+  blocked_since_.reset();
+  detour_end_.reset();
+  next_detour_.reset();
   legs_.clear();
   leg_ = 0;
   next_request_.reset();
@@ -111,6 +143,8 @@ std::optional<PlanRequest> PlannedRoute::poll(double now)
   if (legs_.empty() && !pending_ && (!next_request_ || now >= *next_request_)) {
     next_request_ = now + p_.retry_period;
     out = request(now);
+  } else if (obstacles_ && !legs_.empty() && !pending_) {
+    out = detour(now);
   }
   choose_goal(now);
   return out;
@@ -153,12 +187,106 @@ std::optional<PlanRequest> PlannedRoute::request(double now)
   return PlanRequest{++id_, *start, *goal};
 }
 
+bool PlannedRoute::route_blocked() const
+{
+  const double step = planner_->params().corner_slack;
+  double ahead = 0.0;
+  Point from = *robot_;
+  for (std::size_t i = leg_; i < legs_.size(); from = legs_[i++]) {
+    const double length = distance(from, legs_[i]);
+    for (double s = 0.0; ; s = std::min(s + step, length)) {
+      if (ahead + s > obstacles_->lookahead) {
+        return false;
+      }
+      const double t = length > 0.0 ? s / length : 0.0;
+      const Point p{from.x + t * (legs_[i].x - from.x), from.y + t * (legs_[i].y - from.y)};
+      for (const auto & robot : robots_) {
+        if (square_distance(p, robot) < leg_params_.half_width) {
+          return true;
+        }
+      }
+      if (s >= length) {
+        break;
+      }
+    }
+    ahead += length;
+  }
+  return false;
+}
+
+double PlannedRoute::length_left() const
+{
+  double out = 0.0;
+  Point from = *robot_;
+  for (std::size_t i = leg_; i < legs_.size(); from = legs_[i++]) {
+    out += distance(from, legs_[i]);
+  }
+  return out;
+}
+
+// The current plan is driven until a detour replaces it, and stands if there is none.
+std::optional<PlanRequest> PlannedRoute::detour(double now)
+{
+  if (std::abs(now - robots_stamp_) > obstacles_->timeout || !route_blocked()) {
+    blocked_since_.reset();
+    detour_end_.reset();
+    return std::nullopt;
+  }
+  if (!blocked_since_) {
+    blocked_since_ = now;
+  }
+  if (now - *blocked_since_ < obstacles_->confirm || (next_detour_ && now < *next_detour_)) {
+    return std::nullopt;
+  }
+  // Nav2 needs a moment to pick up the changed map, so the first replies may fail.
+  if (!detour_end_) {
+    detour_end_ = now + p_.fallback_delay;
+  } else if (now >= *detour_end_) {
+    detour_end_.reset();
+    next_detour_ = now + obstacles_->retry;
+    return std::nullopt;
+  }
+  next_detour_ = now + p_.retry_period;
+  around_ = planner_;
+  around_->set_discs(robots_);
+  const auto target = mission_.goal();
+  const auto start = around_->usable_start(*robot_);
+  const auto goal = around_->usable_goal({target->x, target->y});
+  if (!start || !goal) {
+    return std::nullopt;
+  }
+  planned_goal_ = *goal;
+  pending_ = pending_detour_ = true;
+  deadline_ = now + p_.plan_timeout;
+  return PlanRequest{++id_, *start, *goal, robots_};
+}
+
 bool PlannedRoute::on_plan(std::uint64_t id, const std::vector<Point> & path)
 {
   if (!pending_ || id != id_) {
     return false;
   }
   pending_ = false;
+  if (pending_detour_) {
+    pending_detour_ = false;
+    const double limit = length_left() + obstacles_->max_detour;
+    auto legs = around_->legs(*robot_, sent_, path, planned_goal_);
+    if (legs.empty()) {
+      return false;
+    }
+    std::swap(legs, legs_);
+    const auto leg = std::exchange(leg_, 0);
+    if (length_left() > limit) {
+      std::swap(legs, legs_);
+      leg_ = leg;
+      return false;
+    }
+    avoided_ = robots_.size();
+    blocked_since_.reset();
+    detour_end_.reset();
+    return true;
+  }
+  avoided_ = 0;
   legs_ = planner_->legs(*robot_, sent_, path, planned_goal_);
   leg_ = 0;
   if (legs_.empty()) {
@@ -177,7 +305,9 @@ void PlannedRoute::on_plan_failed(std::uint64_t id, const std::string & why)
   }
   pending_ = false;
   ++id_;
-  problem_ = why;
+  if (!std::exchange(pending_detour_, false)) {
+    problem_ = why;
+  }
 }
 
 void PlannedRoute::choose_goal(double now)

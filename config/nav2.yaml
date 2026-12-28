@@ -20,6 +20,14 @@ waypoint_nav:
     plan_timeout_s: 1.0
     retry_period_s: 0.3        # the costmap needs 0.2 s to pick up the map
     fallback_delay_s: 1.0      # without a planned route, then the fixed route
+    # Other robots; README.md, "Other robots". Off while robots_topic is empty.
+    robots_topic: ""           # geometry_msgs/PoseArray in the map frame
+    robot_radius_m: 0.45       # 0.42 m corner radius, and the reported position is not its centre
+    robot_timeout_s: 0.5       # a report is ignored after this
+    robot_confirm_s: 0.5       # the route must stay blocked this long
+    robot_lookahead_m: 3.0     # how much of the route ahead is checked
+    max_detour_m: 3.0          # a detour may add this much driving
+    detour_retry_s: 2.0        # when there is no way round
 
 planner_server:
   ros__parameters:

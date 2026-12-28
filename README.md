@@ -153,7 +153,21 @@ The rest of Nav2 is not started:
 - `bt_navigator`: its trees call the servers above. `waypoint_nav` decides when to plan.
 - `map_server`: `waypoint_nav` publishes the map, so Nav2 plans on the grid the legs are checked on.
 
-The map is static: other robots are not avoided.
+### Other robots
+
+By default the map is static and other robots are not avoided. `robots_topic:=<topic>` takes
+their positions as a `geometry_msgs/PoseArray` in the `map` frame, stamped when they were true.
+**Nothing publishes one yet**; `thornbots_pkg`'s lidar tracker would have to add it. That package
+depends on this one, so the message is a standard one rather than the tracker's own.
+
+- When a robot stands on the next `robot_lookahead_m` of the plan for `robot_confirm_s`,
+  `waypoint_nav` asks Nav2 for a path on the map with every reported robot added as a disc.
+- **The current plan is driven until a clear detour replaces it.** With no way round, as in a
+  doorway, or only one more than `max_detour_m` longer, the robot drives on as if it had seen
+  nothing and asks again after `detour_retry_s`. It never stops for a robot.
+- Robots are taken as standing still. A detour is checked again as they move.
+- A report older than `robot_timeout_s` is ignored, so a dead tracker causes no detours.
+- The report must not contain this robot.
 
 ## Square test route
 

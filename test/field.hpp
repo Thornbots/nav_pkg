@@ -106,6 +106,11 @@ inline PlannedParams planned_params()
   return {0.2, 1.0, 0.3, 1.0};
 }
 
+inline ObstacleParams obstacle_params()
+{
+  return {0.45, 0.5, 0.5, 3.0, 3.0, 2.0};
+}
+
 // Same values as config/route.yaml.
 inline RouteParams match_route()
 {

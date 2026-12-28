@@ -44,6 +44,17 @@ double distance(const Point & a, const Point & b)
   return std::hypot(a.x - b.x, a.y - b.y);
 }
 
+double square_distance(const Point & p, const Disc & disc)
+{
+  const double dx = std::abs(p.x - disc.centre.x), dy = std::abs(p.y - disc.centre.y);
+  const double far = std::max(dx, dy), near = std::min(dx, dy);
+  if (near <= far - disc.radius) {
+    return far - disc.radius;  // a side of the square touches first
+  }
+  const double r2 = 2.0 * disc.radius * disc.radius - (far - near) * (far - near);
+  return (far + near - std::sqrt(std::max(0.0, r2))) / 2.0;  // its corner does
+}
+
 FieldGrid::FieldGrid(
   double resolution, Point origin, std::size_t width, std::size_t height,
   const std::vector<std::uint8_t> & blocked)
@@ -109,14 +120,22 @@ double FieldGrid::square(const Point & p) const
 {
   double dx = 0.0, dy = 0.0;
   const auto i = cell(p, dx, dy);
-  return i ? std::max(0.0, square_[*i] - std::max(dx, dy)) : 0.0;
+  double out = i ? square_[*i] - std::max(dx, dy) : 0.0;
+  for (const auto & disc : discs_) {
+    out = std::min(out, square_distance(p, disc));
+  }
+  return std::max(0.0, out);
 }
 
 double FieldGrid::round(const Point & p) const
 {
   double dx = 0.0, dy = 0.0;
   const auto i = cell(p, dx, dy);
-  return i ? std::max(0.0, round_[*i] - std::hypot(dx, dy)) : 0.0;
+  double out = i ? round_[*i] - std::hypot(dx, dy) : 0.0;
+  for (const auto & disc : discs_) {
+    out = std::min(out, distance(p, disc.centre) - disc.radius);
+  }
+  return std::max(0.0, out);
 }
 
 void validate(const LegParams & p)
