@@ -10,7 +10,8 @@ travelling and spins only at a goal
 ## Run
 
 `thornbots_pkg`'s `auto.launch.py` starts it with the rest of the robot stack.
-Standalone, in a container terminal with `dji_serial_bridge` and localization running:
+Standalone, in a container terminal with `dji_serial_bridge`, localization and
+`thornbots_pkg`'s `mcb_relay` running:
 
 ```bash
 colcon build --packages-select thornbots_nav
@@ -137,9 +138,9 @@ localization; mapping/odometry-only launch paths set `goal_frame:=nav_odom`.
 Arrival consumes `/mcb/navigation_odom`, the relay's nominal held firmware
 position, so correction thresholds and step limits affect firmware and arrival
 together. Mismatched frames and nonfinite positions are ignored. No arrival
-pose exists before the first estimated application. The UART has no correction
-acknowledgement: after frame loss this estimate can differ from firmware until
-a retry. It is not independent localization. See the
+pose exists before the first estimated application. PING 7 acknowledges a
+correction and stops its retries, but the estimate does not wait for it: after
+frame loss it can differ from firmware until a retry. It is not independent localization. See the
 [relay contract](../thornbots_pkg/README.md#mcb_relay).
 
 ## Tests
@@ -149,4 +150,4 @@ colcon test --packages-select thornbots_nav && colcon test-result --verbose
 ```
 
 `test_route_core` and `test_square_core` cover the route logic without ROS; the pytest suite lints the
-launch file.
+launch file and runs the node (`test_arrival_input.py`).
