@@ -23,6 +23,12 @@ namespace thornbots_nav
 
 namespace
 {
+// A hold moves with the robot only beyond this: after a pose jump, driving back could cross a
+// wall. Pose drift and braking stay inside it.
+constexpr double kHoldReach = 0.5;  // m
+// So the poll after the first without a goal holds: a normal reply has arrived by then.
+constexpr double kHoldDelay = 0.05;  // s
+
 RouteParams ends_of(const RouteParams & route)
 {
   validate(route);
@@ -37,10 +43,13 @@ RouteParams ends_of(const RouteParams & route)
 
 void validate(const PlannedParams & p)
 {
-  for (const double v : {p.corner_tolerance, p.plan_timeout, p.retry_period, p.fallback_delay}) {
+  for (const double v : {p.corner_tolerance, p.plan_timeout, p.retry_period, p.fallback_delay,
+      p.pose_timeout})
+  {
     if (!std::isfinite(v) || !(v > 0.0)) {
       throw std::invalid_argument(
-              "corner_tolerance, plan_timeout, retry_period and fallback_delay must be > 0");
+              "corner_tolerance, plan_timeout, retry_period, fallback_delay and pose_timeout "
+              "must be > 0");
     }
   }
 }
@@ -64,9 +73,10 @@ void PlannedRoute::on_ref_sys(int robot_id, bool is_blue, double hp, int game_st
   fixed_.on_ref_sys(robot_id, is_blue, hp, game_stage);
 }
 
-void PlannedRoute::on_pose(double x, double y)
+void PlannedRoute::on_pose(double x, double y, double now)
 {
   robot_ = Point{x, y};
+  pose_time_ = now;
   mission_.on_pose(x, y);
   fixed_.on_pose(x, y);
 }
@@ -91,6 +101,15 @@ std::optional<PlanRequest> PlannedRoute::poll(double now)
     if (mission_.off_route()) {
       problem_ = "not in a game, and not at either end of the route";
     }
+    hold_.reset();
+    no_goal_since_.reset();
+    return std::nullopt;
+  }
+  // Legs are safe only from where the robot is.
+  pose_lost_ = now - pose_time_ > p_.pose_timeout;
+  if (pose_lost_) {
+    problem_ = "the robot's pose stopped arriving";
+    hold(now);
     return std::nullopt;
   }
   if (target_ != target->index || restarts_ != mission_.restarts()) {
@@ -203,14 +222,35 @@ void PlannedRoute::choose_goal(double now)
         goal_ = Point{fixed->x, fixed->y};
         source_ = Source::kFixed;
       }
-    } else if (sent_ && planner_->leg_clear(*robot_, *sent_, 0.0)) {
+    } else if (sent_ && !hold_ && planner_->leg_clear(*robot_, *sent_, 0.0)) {
       goal_ = sent_;
       source_ = Source::kLastGoal;
     }
   }
   if (goal_) {
+    hold_.reset();
+    no_goal_since_.reset();
     sent_ = goal_;
+  } else {
+    hold(now);
   }
+}
+
+// A goal from before this process started is unknown, and the first plan takes longer.
+void PlannedRoute::hold(double now)
+{
+  if (!no_goal_since_) {
+    no_goal_since_ = now;
+  }
+  const double delay = pose_lost_ ? 0.0 : sent_ ? kHoldDelay : p_.fallback_delay;
+  if (!hold_ && now - *no_goal_since_ < delay) {
+    return;
+  }
+  if (!hold_ || distance(*robot_, *hold_) > kHoldReach) {
+    hold_ = robot_;
+  }
+  goal_ = sent_ = hold_;
+  source_ = Source::kHold;
 }
 
 }  // namespace thornbots_nav

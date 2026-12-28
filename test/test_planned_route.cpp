@@ -48,7 +48,9 @@ struct Drive
 
   void feed()
   {
-    route.on_pose(robot.x, robot.y);
+    if (pose_alive) {
+      route.on_pose(robot.x, robot.y, now);
+    }
     route.on_ref_sys(id, false, hp, stage);
   }
 
@@ -65,7 +67,8 @@ struct Drive
     }
     if (const auto goal = route.goal()) {
       held = goal;
-      EXPECT_TRUE(checker.leg_clear(robot, *goal, 0.0))
+      holds += route.source() == Source::kHold;
+      EXPECT_TRUE(route.source() == Source::kHold || checker.leg_clear(robot, *goal, 0.0))
         << "unsafe goal " << goal->x << ", " << goal->y << " from " << robot.x << ", " << robot.y;
     }
     now += kTick;
@@ -97,7 +100,8 @@ struct Drive
   Point robot;
   int id{7}, stage{kInGame};
   double hp{400.0}, now{100.0}, least{10.0};
-  bool nav2_alive{true}, moving{true};
+  bool nav2_alive{true}, moving{true}, pose_alive{true};
+  int holds{0};
   std::optional<Point> held;
   std::vector<PlanRequest> requests;
 };
@@ -122,6 +126,7 @@ TEST(PlannedRoute, DrivesOutRetreatsAndHeadsOutAgainOnOnePlanEach)
   EXPECT_TRUE(run.drive_to(kPipes));
   EXPECT_EQ(run.requests.size(), 3u);
   EXPECT_GE(run.least, 0.0);
+  EXPECT_EQ(run.holds, 0);
 }
 
 TEST(PlannedRoute, WaitsAtHomeBeforeTheGame)
@@ -202,15 +207,106 @@ TEST(PlannedRoute, WithoutAMapItIsTheFixedRoute)
   EXPECT_TRUE(run.requests.empty());
 }
 
-TEST(PlannedRoute, NoGoalOffTheRouteWithoutNav2)
+// The next goal is where the robot is, within `seconds`, and stays exactly there.
+void expect_holds(Drive & run, double seconds)
+{
+  for (const double end = run.now + seconds; run.now < end; ) {
+    run.tick();
+  }
+  ASSERT_EQ(run.route.source(), Source::kHold);
+  const Point hold = *run.route.goal();
+  EXPECT_LT(distance(run.robot, hold), 0.5);
+  EXPECT_FALSE(run.route.problem().empty());
+  const Point centre = run.robot;
+  for (int i = 0; i < 600; ++i) {
+    if (!run.moving) {  // the estimate drifts
+      run.robot = {centre.x + 0.1 * std::sin(0.1 * i), centre.y + 0.1 * std::cos(0.1 * i)};
+    }
+    run.tick();
+    ASSERT_EQ(run.route.source(), Source::kHold);
+    ASSERT_EQ(run.route.goal()->x, hold.x);
+    ASSERT_EQ(run.route.goal()->y, hold.y);
+  }
+  run.robot = run.moving ? run.robot : centre;
+}
+
+TEST(PlannedRoute, HoldsOffTheRouteWithoutNav2AndRecovers)
 {
   Drive run({-2.4, -3.0});  // behind the Side High Ground
   run.nav2_alive = false;
-  for (int i = 0; i < 50; ++i) {
+  expect_holds(run, 1.2);
+  run.nav2_alive = true;
+  EXPECT_TRUE(run.drive_to(kPipes));
+  EXPECT_GE(run.least, 0.0);
+}
+
+TEST(PlannedRoute, APoseJumpWithoutNav2StopsTheRobotAndItRecovers)
+{
+  Drive run(kHome);
+  EXPECT_FALSE(run.drive_to(kPipes, 1.5));
+  run.nav2_alive = false;
+  run.robot = {-2.4, -3.0};
+  expect_holds(run, 0.5);
+  EXPECT_LT(distance(run.robot, {-2.4, -3.0}), 0.4);
+  run.nav2_alive = true;
+  EXPECT_TRUE(run.drive_to(kPipes));
+  EXPECT_EQ(run.route.source(), Source::kPlan);
+}
+
+TEST(PlannedRoute, RecoversFromAHoldOnTheFixedRoute)
+{
+  Drive run(kHome);
+  EXPECT_FALSE(run.drive_to(kPipes, 1.5));
+  run.nav2_alive = false;
+  run.robot = {-2.4, -3.0};
+  expect_holds(run, 0.5);
+  run.robot = {-2.4, -0.55};  // carried back onto it
+  EXPECT_TRUE(run.drive_to(kPipes));
+  EXPECT_EQ(run.route.source(), Source::kFixed);
+}
+
+TEST(PlannedRoute, AHoldFollowsAPoseJumpButNotDrift)
+{
+  Drive run({-2.4, -3.0});
+  run.nav2_alive = false;
+  expect_holds(run, 1.2);
+  run.robot = {-2.4, 1.0};
+  run.tick();
+  EXPECT_EQ(run.route.source(), Source::kHold);
+  EXPECT_EQ(run.route.goal()->y, 1.0);
+}
+
+TEST(PlannedRoute, HoldsWhenThePoseStopsAndRecovers)
+{
+  Drive run(kHome);
+  EXPECT_FALSE(run.drive_to(kPipes, 1.5));
+  EXPECT_EQ(run.holds, 0);
+  run.pose_alive = false;
+  const Point last = run.robot;
+  for (int i = 0; i < 7; ++i) {
     run.tick();
-    EXPECT_FALSE(run.route.goal());
   }
-  EXPECT_TRUE(run.route.stuck());
+  ASSERT_EQ(run.route.source(), Source::kHold);
+  EXPECT_LT(distance(*run.route.goal(), last), 0.2);
+  EXPECT_EQ(run.route.problem(), "the robot's pose stopped arriving");
+  run.pose_alive = true;
+  EXPECT_TRUE(run.drive_to(kPipes));
+  EXPECT_EQ(run.route.source(), Source::kPlan);
+}
+
+TEST(PlannedRoute, ReplanningOnTheMoveDoesNotHoldUnlessTheReplyIsLost)
+{
+  for (const bool lost : {false, true}) {
+    Drive run(kHome);
+    EXPECT_FALSE(run.drive_to(kPipes, 1.0));
+    run.robot = {-2.4, -3.0};  // the leg is now blocked
+    run.nav2_alive = !lost;
+    run.tick();
+    run.nav2_alive = true;
+    EXPECT_TRUE(run.drive_to(kPipes));
+    EXPECT_EQ(run.holds > 0, lost);
+    EXPECT_LE(run.holds, 12);  // plan_timeout, then the retry
+  }
 }
 
 // Each of these makes the request that is out stale; its reply must then change nothing.
@@ -286,10 +382,7 @@ TEST(PlannedRoute, PoseJumpReplansOrStopsButNeverCrossesAWall)
   run.tick();
   run.robot = {-3.5, -2.0};  // inside it: no goal is safe
   run.moving = false;
-  for (int i = 0; i < 30; ++i) {
-    run.tick();
-    EXPECT_FALSE(run.route.goal());
-  }
+  expect_holds(run, 0.5);
   EXPECT_EQ(run.route.problem(), "the robot's pose is inside an obstacle");
   run.robot = {-2.4, -0.6};
   run.moving = true;
@@ -315,13 +408,15 @@ TEST(PlannedRoute, BlockedDestinationMovesOrFallsBackToNothing)
     PlannedRoute planned(route, leg_params(), planned_params());
     planned.set_map(grid);
     planned.on_ref_sys(7, false, 400.0, kInGame);
-    planned.on_pose(-2.4, -0.55);
+    planned.on_pose(-2.4, -0.55, 1.0);
     const auto request = planned.poll(1.0);
     ASSERT_EQ(request.has_value(), route.y.back() == -2.55);
     if (!request) {
       EXPECT_EQ(planned.problem(), "the destination is blocked");
-      planned.poll(3.0);
       EXPECT_FALSE(planned.goal());
+      planned.on_pose(-2.4, -0.55, 3.0);
+      planned.poll(3.0);
+      EXPECT_EQ(planned.source(), Source::kHold);
     } else {
       EXPECT_TRUE(planned.on_plan(request->id, plan(grid, request->start, request->goal)));
     }
@@ -333,7 +428,7 @@ TEST(PlannedRoute, UnassignedAndUnknownInputsSendNothing)
   PlannedRoute route(match_route(), leg_params(), planned_params());
   EXPECT_FALSE(route.poll(0.0));
   EXPECT_FALSE(route.is_blue());
-  route.on_pose(kHome.x, kHome.y);
+  route.on_pose(kHome.x, kHome.y, 0.0);
   route.on_ref_sys(0, true, 0.0, 0);
   EXPECT_FALSE(route.poll(0.1));
   EXPECT_FALSE(route.is_blue());

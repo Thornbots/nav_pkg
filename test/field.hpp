@@ -103,7 +103,7 @@ inline LegParams leg_params()
 
 inline PlannedParams planned_params()
 {
-  return {0.2, 1.0, 0.3, 1.0};
+  return {0.2, 1.0, 0.3, 1.0, 0.5};
 }
 
 // Same values as config/route.yaml.

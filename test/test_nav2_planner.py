@@ -81,7 +81,7 @@ class Stack:
         self.processes.append(subprocess.Popen(arguments))
         return self.processes[-1]
 
-    def hold(self, x, y, seconds, until=lambda goal: False, hp=400):
+    def hold(self, x, y, seconds, until=lambda goal: False, hp=400, send_pose=True):
         """Hold a pose in game; return the goals, stopping at the first that matches."""
         self.goals.clear()
         status = RefSysStatus()
@@ -92,7 +92,8 @@ class Stack:
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             self.ref.publish(status)
-            self.held.publish(pose)
+            if send_pose:
+                self.held.publish(pose)
             rclpy.spin_once(self.node, timeout_sec=0.02)
             if self.goals and until(self.goals[-1]):
                 break
@@ -167,6 +168,48 @@ def test_fixed_is_the_default_and_uses_no_nav2(stack):
     assert set(stack.hold(-5.25, -3.0, 3)) == {(-5.25, -0.55)}
     names = {name for name, _ in stack.node.get_topic_names_and_types()}
     assert not {name for name in names if 'planning' in name or 'compute_path' in name}
+
+
+def test_holds_when_the_pose_stops_and_recovers(stack):
+    stack.planner()
+    stack.nav('planner:=nav2')
+    assert planned(stack.hold(-5.25, -3.0, 30, planned)[-1])
+    here = (-5.2, -2.5)
+    stack.hold(*here, 0.5)
+    stack.hold(*here, 1, send_pose=False)
+    assert set(stack.hold(*here, 2, send_pose=False)) == {here}
+    assert planned(stack.hold(*here, 5, lambda g: g != here)[-1])
+
+
+def test_a_dead_planner_off_the_fixed_route_stops_the_robot(stack):
+    planner = stack.planner()
+    stack.nav('planner:=nav2')
+    assert planned(stack.hold(-5.25, -3.0, 30, planned)[-1])
+    planner.send_signal(signal.SIGKILL)
+    planner.wait()
+    # Shoved behind the Side High Ground in mid-trip: the old goal and the fixed route are
+    # behind it. The robot follows each goal, as the firmware does.
+    x, y = -2.4, -3.0
+    for _ in range(50):
+        goal = stack.hold(x, y, 5, lambda _: True)[-1]
+        gap = math.dist((x, y), goal)
+        step = min(1.0, 0.1 / gap) if gap > 1e-6 else 0
+        x, y = x + step * (goal[0] - x), y + step * (goal[1] - y)
+    assert math.dist((x, y), goal) < 0.01
+    assert math.dist((x, y), (-2.4, -3.0)) < 0.5
+    assert set(stack.hold(x + 0.05, y - 0.05, 3)) == {goal}, 'the hold must not follow drift'
+
+    stack.planner()
+    assert planned(stack.hold(x, y, 30, lambda g: g != goal)[-1])
+
+
+def test_a_planner_that_cannot_activate_exits(stack, tmp_path):
+    broken = tmp_path / 'nav2.yaml'
+    broken.write_text((stack.config / 'nav2.yaml').read_text().replace(
+        'nav2_navfn_planner::NavfnPlanner', 'no_such::Planner'))
+    planner = stack.start([str(stack.lib / 'nav2_planner_host'), '--ros-args',
+                           '--params-file', str(broken)])
+    assert planner.wait(timeout=40) == 1
 
 
 def test_the_planner_stops_cleanly(stack):

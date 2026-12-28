@@ -130,19 +130,39 @@ is no longer clear from the robot's pose. A reply to an older request is ignored
 
 **Without a planned route for `fallback_delay_s`** it logs `NO NAV2 ROUTE` with the reason and
 drives the fixed route, joining it as [after a restart](#restarting-mid-game) and only where the
-leg is clear on the map. It keeps asking, and returns to the plan when there is one. If neither
-is safe it sends nothing and logs `NO NAV_GOAL`; the MCB holds its last goal. If Nav2 dies
+leg is clear on the map. It keeps asking, and returns to the plan when there is one. If Nav2 dies
 while a plan is being driven nothing changes, since the legs are already checked. Without a
 map, with `route:=square` or with a `goal_frame` other than `map`, it is the fixed route.
 
+**With no safe goal it holds position.** Sending nothing would not stop the robot: the MCB drives
+on to its last goal, however old. So `waypoint_nav` sends the robot's own position once as the
+goal, repeats that point, and logs `HOLDING POSITION` with the reason. The MCB brakes, returns to
+the point and **spins there**, which can touch a wall in a tight spot. A checked goal ends it.
+
+| Case | What the robot does |
+| --- | --- |
+| Nav2 dead or failing, fixed route clear | drives the fixed route after `fallback_delay_s` |
+| Nav2 dead or failing, fixed route blocked or the robot off it | holds |
+| Pose more than `start_overlap_m` inside an obstacle | holds until the pose is clear |
+| Destination blocked | as for a failing Nav2 |
+| No new pose for `pose_timeout_s` | holds at the last pose, and continues when poses return |
+| `waypoint_nav` itself restarted, no plan yet | the MCB drives to its last goal for up to `fallback_delay_s`, then as above |
+| Normal replanning | keeps its goal while the leg to it is clear |
+
+A hold stays put while the pose drifts, and moves only when the pose jumps more than 0.5 m.
+
+`planner:=fixed` has the same weakness and no hold: off the route, or without a pose, it sends
+nothing or repeats its goal, and the MCB drives on to the last one.
+
 **Clearances** are parameters in [config/nav2.yaml](config/nav2.yaml), because the rules let the
 field differ by 10%. The tests cover the 0.915 m doorway at 0.82 m with either side moved in.
-A pose estimate up to `start_overlap_m` inside an obstacle may drive straight out; deeper, no
-goal is sent. A blocked destination moves to the nearest usable point within `goal_search_m`.
+A pose estimate up to `start_overlap_m` inside an obstacle may drive straight out; deeper, it
+holds. A blocked destination moves to the nearest usable point within `goal_search_m`.
 Known gap: from the 0.78 m slots beside the Scoring Areas there is often no safe leg.
 
 **What runs.** `nav2_planner_host` holds Nav2's `planner_server` and its lifecycle manager in one
-process, so a respawn always brings back an active planner. Every request carries its start, so
+process. If the planner is not active for 20 s, as after a failed start-up, the process exits so
+that the launch restarts it. Every request carries its start, so
 the costmap gets a fixed robot pose on `/planning/tf` rather than waiting for localization.
 The rest of Nav2 is not started:
 

@@ -107,7 +107,8 @@ public:
           return;
         }
         if (planned_) {
-          planned_->on_pose(m->pose.pose.position.x, m->pose.pose.position.y);
+          planned_->on_pose(
+            m->pose.pose.position.x, m->pose.pose.position.y, now().seconds());
           return;
         }
         if (core_) {
@@ -187,6 +188,7 @@ private:
     planned.plan_timeout = number("plan_timeout_s");
     planned.retry_period = number("retry_period_s");
     planned.fallback_delay = number("fallback_delay_s");
+    planned.pose_timeout = number("pose_timeout_s");
     planned_.emplace(*route, legs, planned);
     map_dir_ = declare_parameter("planning_map_dir", std::string(""));
     map_pub_ = create_publisher<nav_msgs::msg::OccupancyGrid>(
@@ -278,10 +280,24 @@ private:
     if (const auto request = planned_->poll(now().seconds())) {
       send(*request);
     }
+    using Source = PlannedRoute::Source;
     const auto source = planned_->source();
+    const auto goal = planned_->goal();
+    if (source == Source::kHold) {
+      // At once for every new hold, then every 15 s.
+      const bool moved = !last_hold_ || distance(*last_hold_, *goal) > 1e-6;
+      if (moved || (now() - hold_logged_).seconds() >= 15.0) {
+        hold_logged_ = now();
+        RCLCPP_ERROR(
+          get_logger(), "HOLDING POSITION at (%.2f, %.2f), no safe goal: %s", goal->x, goal->y,
+          planned_->problem().c_str());
+      }
+      last_hold_ = goal;
+    } else if (source != Source::kNone) {
+      last_hold_.reset();
+    }
     if (source != last_source_) {
       last_source_ = source;
-      using Source = PlannedRoute::Source;
       if (source == Source::kFixed) {
         RCLCPP_ERROR(
           get_logger(), "NO NAV2 ROUTE: %s. Driving the fixed route", planned_->problem().c_str());
@@ -289,7 +305,6 @@ private:
         RCLCPP_INFO(get_logger(), "Driving the Nav2 route");
       }
     }
-    const auto goal = planned_->goal();
     if (!goal) {
       if (planned_->stuck()) {
         RCLCPP_ERROR_THROTTLE(
@@ -348,6 +363,8 @@ private:
   std::optional<SquareCore> square_;
   std::optional<PlannedRoute> planned_;  // planner:=nav2; replaces core_
   PlannedRoute::Source last_source_{PlannedRoute::Source::kNone};
+  std::optional<Point> last_hold_;
+  rclcpp::Time hold_logged_;
   std::string map_dir_;
   bool map_tried_{false};
   rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr map_pub_;

@@ -13,8 +13,9 @@
 // limitations under the License.
 
 // Nav2's planner server and its lifecycle manager in one process; see README.md. Either one
-// dying ends both, so a respawn always brings the planner back active.
+// dying ends both, and so does a planner that stays inactive, so that a respawn retries.
 
+#include <chrono>
 #include <exception>
 #include <memory>
 #include <string>
@@ -22,6 +23,7 @@
 #include <vector>
 
 #include "geometry_msgs/msg/transform_stamped.hpp"
+#include "lifecycle_msgs/msg/state.hpp"
 #include "nav2_lifecycle_manager/lifecycle_manager.hpp"
 #include "nav2_planner/planner_server.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -60,6 +62,20 @@ int main(int argc, char ** argv)
     // The manager calls the planner's services, so each has its own executor.
     rclcpp::executors::SingleThreadedExecutor planner_executor;
     planner_executor.add_node(planner->get_node_base_interface());
+    // The manager gives up on a failed bringup without exiting. Longer than its own 10 s of
+    // reconnecting after a lost bond.
+    int inactive_s = 0;
+    const auto watchdog = planner->create_wall_timer(
+      std::chrono::seconds(1), [&]() {
+        const bool active = planner->get_current_state().id() ==
+        lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE;
+        inactive_s = active ? 0 : inactive_s + 1;
+        if (inactive_s >= 20) {
+          RCLCPP_FATAL(planner->get_logger(), "Not active for 20 s, exiting to be restarted");
+          result = 1;
+          rclcpp::shutdown();
+        }
+      });
     std::thread planner_thread([&]() {planner_executor.spin();});
     rclcpp::spin(manager);
     planner_executor.cancel();

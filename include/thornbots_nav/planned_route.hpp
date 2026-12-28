@@ -36,6 +36,7 @@ struct PlannedParams
   double plan_timeout{0.0};      // s to wait for a reply
   double retry_period{0.0};      // s between requests that failed
   double fallback_delay{0.0};    // s without a planned route before the fixed one
+  double pose_timeout{0.0};      // s a pose stays valid
 };
 
 // Throws std::invalid_argument unless all are finite and > 0.
@@ -51,7 +52,8 @@ struct PlanRequest
 class PlannedRoute
 {
 public:
-  enum class Source {kNone, kPlan, kLastGoal, kFixed};
+  // kHold: no checked goal, so stay here. The MCB would drive on to its last goal.
+  enum class Source {kNone, kPlan, kLastGoal, kFixed, kHold};
 
   // Drives between the first and last waypoint of `route`; the others are only for the
   // fixed fallback. Validates; throws std::invalid_argument.
@@ -62,7 +64,8 @@ public:
   std::optional<bool> is_blue() const {return mission_.is_blue();}
 
   void on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage);
-  void on_pose(double x, double y);
+  // `now` is on poll()'s clock.
+  void on_pose(double x, double y, double now);
 
   // Call at the publish rate: updates goal(), and returns a request to send if one is due.
   std::optional<PlanRequest> poll(double now);
@@ -76,8 +79,8 @@ public:
   Source source() const {return source_;}
   int direction() const {return mission_.direction();}
   const std::vector<Point> & legs() const {return legs_;}
-  // No goal, and not just waiting for the first replies.
-  bool stuck() const {return !goal_ && (fallback_ || mission_.off_route());}
+  // No goal, and no destination to hold short of.
+  bool stuck() const {return !goal_ && mission_.off_route();}
   // Why there is no planned route, or why the last one was dropped.
   const std::string & problem() const {return problem_;}
 
@@ -86,6 +89,7 @@ private:
   void follow_plan();
   std::optional<PlanRequest> request(double now);
   void choose_goal(double now);
+  void hold(double now);
 
   PlannedParams p_;
   LegParams leg_params_;
@@ -94,6 +98,8 @@ private:
   std::optional<LegPlanner> planner_;
 
   std::optional<Point> robot_;
+  double pose_time_{0.0};
+  bool pose_lost_{false};
   std::optional<Point> sent_;  // the goal the firmware holds
   std::optional<std::size_t> target_;
   unsigned restarts_{0};
@@ -107,6 +113,8 @@ private:
   std::optional<double> next_request_;
   std::optional<double> waiting_since_;
   bool fallback_{false};
+  std::optional<double> no_goal_since_;
+  std::optional<Point> hold_;
 
   std::optional<Point> goal_;
   Source source_{Source::kNone};
