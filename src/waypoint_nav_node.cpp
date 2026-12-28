@@ -246,8 +246,9 @@ private:
           planned_->on_plan_failed(id, "the Nav2 planner is not active");
         }
       };
+    // Wall time to the reply: Nav2 times itself on the node clock, which is sim time in sim.
     options.result_callback =
-      [this, id = request.id](
+      [this, id = request.id, sent = std::chrono::steady_clock::now()](
       const rclcpp_action::ClientGoalHandle<ComputePath>::WrappedResult & result) {
         if (result.code != rclcpp_action::ResultCode::SUCCEEDED) {
           planned_->on_plan_failed(
@@ -268,7 +269,8 @@ private:
           }
           RCLCPP_INFO(
             get_logger(), "Planned in %.0f ms, %s:%s",
-            1e3 * rclcpp::Duration(result.result->planning_time).seconds(),
+            std::chrono::duration<double, std::milli>(
+              std::chrono::steady_clock::now() - sent).count(),
             planned_->direction() > 0 ? "outbound" : "returning", text.c_str());
         }
       };

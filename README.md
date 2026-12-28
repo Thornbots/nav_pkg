@@ -142,7 +142,7 @@ the point and **spins there**, which can touch a wall in a tight spot. A checked
 | Case | What the robot does |
 | --- | --- |
 | Nav2 dead or failing, fixed route clear | drives the fixed route after `fallback_delay_s` |
-| Nav2 dead or failing, fixed route blocked or the robot off it | holds |
+| Nav2 dead or failing, fixed route blocked or the robot off it | drives to its last goal for up to `fallback_delay_s` while the way there is clear on the map (about 2 m at full speed), then holds |
 | Pose more than `start_overlap_m` inside an obstacle | holds until the pose is clear |
 | Destination blocked | as for a failing Nav2 |
 | No new pose for `pose_timeout_s` | holds at the last pose, and continues when poses return |

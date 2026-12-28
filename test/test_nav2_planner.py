@@ -199,8 +199,10 @@ def test_a_dead_planner_off_the_fixed_route_stops_the_robot(stack):
     assert math.dist((x, y), (-2.4, -3.0)) < 0.5
     assert set(stack.hold(x + 0.05, y - 0.05, 3)) == {goal}, 'the hold must not follow drift'
 
+    # From here the plan is one leg to the far end, which is a fixed waypoint too. The fixed
+    # route cannot be joined here, so this goal can only be the plan's.
     stack.planner()
-    assert planned(stack.hold(x, y, 30, lambda g: g != goal)[-1])
+    assert stack.hold(x, y, 30, lambda g: g != goal)[-1] == (0.0, -2.4)
 
 
 def test_a_planner_that_cannot_activate_exits(stack, tmp_path):
