@@ -1,7 +1,8 @@
 # thornbots_nav
 
 `waypoint_nav` walks a fixed four-point route and publishes the current
-waypoint as the MCB's NAV_GOAL. The firmware does the driving. The route logic
+waypoint as the MCB's NAV_GOAL. With `planner:=nav2` it drives between the same two ends on
+[Nav2 plans](#nav2-planner) instead; the default is `fixed`. The firmware does the driving. The route logic
 is ported from the firmware's former `SimpleAutoDriveCommand`, without its
 stuck timer. The firmware's `AutoDriveCommand` holds a field quarter turn while
 travelling and spins only at a goal
@@ -20,8 +21,9 @@ ros2 topic echo /dji_serial_bridge/nav_goal
 ```
 
 Launch arguments: `params_file` (default `config/route.yaml`), `route`
-(`pipes`, the default, or `square`) and `use_sim_time` (default `false`).
-From the robot stack, pass `nav_route:=square` to `auto.launch.py`.
+(`pipes`, the default, or `square`), `planner` (`fixed`, the default, or `nav2`),
+`planning_map_dir` (needed by `nav2`) and `use_sim_time` (default `false`).
+From the robot stack, pass `nav_route:=square` or `nav_planner:=nav2` to `auto.launch.py`.
 
 ## Topics
 
@@ -30,6 +32,9 @@ From the robot stack, pass `nav_route:=square` to `auto.launch.py`.
 | `/dji_serial_bridge/ref_sys` | `dji_serial_bridge/msg/RefSysStatus` | SensorData | in: `robot_id`, `game_stage`, `robot_hp`, `is_on_blue_team` |
 | `/mcb/navigation_odom` | `nav_msgs/msg/Odometry` | reliable, depth 10 | in: `pose.position` x/y |
 | `/dji_serial_bridge/nav_goal` | `geometry_msgs/msg/PointStamped` | reliable, depth 10 | out, at `rate_hz` |
+
+With `planner:=nav2` it also calls `/compute_path_to_pose` and publishes `/planning/map`
+(`nav_msgs/msg/OccupancyGrid`, transient local) once the team is known.
 
 Nothing is published until both a REF_SYS with a nonzero `robot_id` and an
 odometry message have arrived (the team is unknown before then). The goal's `header.stamp` is `now()`, `z` is 0
@@ -102,6 +107,53 @@ The through leg balances clearance from the staggered walls in the
 [field collision model](../sim/world/arcc_s2_3v3/cad/NOTES.md), leaving room for
 lateral error as the chassis enters the passage.
 
+## Nav2 planner
+
+`planner:=nav2` replaces the waypoints between the ends of the route with a planned path.
+Which end to drive to, HP, game stages, new games and the held team follow the
+[rules above](#behavior). The robot no longer has to be on the route: in game it can start,
+or be shoved, anywhere the map has a safe way out of.
+
+1. `waypoint_nav` asks Nav2 (`ComputePathToPose`, NavFn A*) for a path on the team's
+   [planning map](../sentry_localization/README.md#planning-maps).
+2. It picks the cheapest few corners along that path whose straight legs the chassis clears,
+   because the firmware drives straight at one NAV_GOAL at a time and spins when it gets there.
+3. It sends the corners one by one, moving on within `corner_tolerance_m` once the next leg
+   is clear from where the robot is. Before that it checks everything the firmware may drive
+   in its handoff between the two goals.
+
+No wire or firmware change is needed.
+
+**It plans again only when something changed:** a new destination, a new game, or a leg that
+is no longer clear from the robot's pose. A reply to an older request is ignored.
+
+**Without a planned route for `fallback_delay_s`** it logs `NO NAV2 ROUTE` with the reason and
+drives the fixed route, joining it as [after a restart](#restarting-mid-game) and only where the
+leg is clear on the map. It keeps asking, and returns to the plan when there is one. If neither
+is safe it sends nothing and logs `NO NAV_GOAL`; the MCB holds its last goal. If Nav2 dies
+while a plan is being driven nothing changes, since the legs are already checked. Without a
+map, with `route:=square` or with a `goal_frame` other than `map`, it is the fixed route.
+
+**Clearances** are parameters in [config/nav2.yaml](config/nav2.yaml), because the rules let the
+field differ by 10%. The tests cover the 0.915 m doorway at 0.82 m with either side moved in.
+A pose estimate up to `start_overlap_m` inside an obstacle may drive straight out; deeper, no
+goal is sent. A blocked destination moves to the nearest usable point within `goal_search_m`.
+Known gap: from the 0.78 m slots beside the Scoring Areas there is often no safe leg.
+
+**What runs.** `nav2_planner_host` holds Nav2's `planner_server` and its lifecycle manager in one
+process, so a respawn always brings back an active planner. Every request carries its start, so
+the costmap gets a fixed robot pose on `/planning/tf` rather than waiting for localization.
+The rest of Nav2 is not started:
+
+- `controller_server`, `smoother_server`, `velocity_smoother`: the MCB does the driving and
+  accepts a position, not a velocity.
+- `behavior_server`: its spin, back-up and drive-on-heading recoveries only publish velocity
+  commands, which nothing on this robot executes.
+- `bt_navigator`: its trees call the servers above. `waypoint_nav` decides when to plan.
+- `map_server`: `waypoint_nav` publishes the map, so Nav2 plans on the grid the legs are checked on.
+
+The map is static: other robots are not avoided.
+
 ## Square test route
 
 `route:=square` is for testing off the field. The first `/mcb/navigation_odom`
@@ -148,5 +200,6 @@ a retry. It is not independent localization. See the
 colcon test --packages-select thornbots_nav && colcon test-result --verbose
 ```
 
-`test_route_core` and `test_square_core` cover the route logic without ROS; the pytest suite lints the
-launch file.
+`test_route_core`, `test_square_core`, `test_leg_planner` and `test_planned_route` cover the
+logic without ROS. The pytest suite runs the node, with the real Nav2 planner in
+`test_nav2_planner`, and lints the launch file.

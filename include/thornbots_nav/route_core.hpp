@@ -33,6 +33,8 @@ struct RouteParams
   double retreat_hp_ratio{0.0};     // go home at hp <= ratio * max_hp
   double advance_hp_ratio{0.0};     // head out again at hp > ratio * max_hp
   int in_game_stage{0};
+  // Join from any pose in game or when returning, for a caller that checks every leg itself.
+  bool join_anywhere{false};
 };
 
 // Throws std::invalid_argument unless the arrays match (>= 2 points), every
@@ -64,6 +66,16 @@ public:
   // Both inputs have arrived, but no waypoint is known to be reachable in a straight line.
   bool off_route() const {return have_ref_ && have_pose_ && !joined_;}
 
+  // Join again from the current pose, keeping this direction while HP allows it.
+  void rejoin(int direction);
+  // The held team; empty before the first assigned REF_SYS.
+  std::optional<bool> is_blue() const
+  {
+    return have_ref_ ? std::optional<bool>(is_blue_) : std::nullopt;
+  }
+  // How many times a new game has restarted the route.
+  unsigned restarts() const {return restarts_;}
+
 private:
   void step();
   bool join();
@@ -83,6 +95,8 @@ private:
   double y_{0.0};
   std::size_t target_{0};
   int direction_{1};  // +1 outbound, -1 toward home
+  bool rejoin_home_{false};  // rejoin() was asked to keep heading home
+  unsigned restarts_{0};
 };
 
 }  // namespace thornbots_nav
