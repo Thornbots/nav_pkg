@@ -155,6 +155,10 @@ The rest of Nav2 is not started:
 
 ### Other robots
 
+**State on 2026-12-28: paused, not ready to merge.** The route logic passes its tests without
+ROS, but this has never been built against ROS or driven, nothing publishes `robots_topic` yet,
+and it is based on an older `feat/nav2-planner`, without its hold for "no safe goal". Rebase first.
+
 By default the map is static and other robots are not avoided. `robots_topic:=<topic>` takes
 their positions as a `geometry_msgs/PoseArray` in the `map` frame, stamped when they were true.
 **Nothing publishes one yet**; `thornbots_pkg`'s lidar tracker would have to add it. That package
