@@ -83,7 +83,13 @@ public:
   LegPlanner(LegParams params, FieldGrid grid);
 
   // Clearance beside the travelling square at a point; negative means contact.
-  double margin(const Point & p) const {return grid_.square(p) - p_.half_width;}
+  double margin(const Point & p) const
+  {
+    ++lookups_;
+    return grid_.square(p) - p_.half_width;
+  }
+  // How often the map was read: the cost of planning, without a clock.
+  std::size_t lookups() const {return lookups_;}
   bool can_spin(const Point & p) const;
 
   // The straight leg keeps `min_margin`. From a start already closer than that it may
@@ -116,9 +122,11 @@ private:
     const std::vector<Point> & nodes, const std::optional<Point> & previous) const;
   template<typename Usable>
   std::optional<Point> nearest(const Point & p, Usable usable) const;
-  // Least margin of the leg from anywhere within corner_slack of `from`, up to
-  // comfort_margin; negative if the leg itself is closer than leg_margin.
-  double slack_margin(const Point & from, const Point & to) const;
+  // Of the places kept clear around a corner, number `i`.
+  Point slack_point(const Point & corner, int i) const;
+  // Least margin of the leg from anywhere within corner_slack of `from`, given that of the leg
+  // itself. Stops looking once below half of leg_margin.
+  double slack_margin(const Point & from, const Point & to, double least) const;
   // Up to `cap`; stops looking once below `enough`.
   double least_margin(
     const Point & from, const Point & to, double enough, double cap) const;
@@ -126,6 +134,7 @@ private:
 
   LegParams p_;
   FieldGrid grid_;
+  mutable std::size_t lookups_{0};
 };
 
 }  // namespace thornbots_nav

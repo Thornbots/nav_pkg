@@ -49,6 +49,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_square_core route_core)
   ament_add_gtest(test_leg_planner test/test_leg_planner.cpp TIMEOUT 180)
   target_link_libraries(test_leg_planner route_core)
+  target_compile_definitions(test_leg_planner PRIVATE
+    TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data")
   ament_add_gtest(test_planned_route test/test_planned_route.cpp TIMEOUT 180)
   target_link_libraries(test_planned_route route_core)
 

@@ -16,7 +16,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
+#include <queue>
 #include <stdexcept>
 #include <utility>
 
@@ -244,18 +246,19 @@ double LegPlanner::least_margin(
   return least;
 }
 
-double LegPlanner::slack_margin(const Point & from, const Point & to) const
+Point LegPlanner::slack_point(const Point & corner, int i) const
 {
-  double least = least_margin(from, to, p_.leg_margin, p_.comfort_margin);
-  if (least < p_.leg_margin) {
-    return -1.0;
-  }
+  const double angle = 2.0 * M_PI * i / kSlackPoints;
+  return {corner.x + p_.corner_slack * std::cos(angle),
+    corner.y + p_.corner_slack * std::sin(angle)};
+}
+
+double LegPlanner::slack_margin(const Point & from, const Point & to, double least) const
+{
   // The robot reaches a corner only roughly; what that costs may use half the margin.
   for (int i = 0; i < kSlackPoints && least >= p_.leg_margin / 2; ++i) {
-    const double angle = 2.0 * M_PI * i / kSlackPoints;
-    const Point near{from.x + p_.corner_slack * std::cos(angle),
-      from.y + p_.corner_slack * std::sin(angle)};
-    least = std::min(least, least_margin(near, to, p_.leg_margin / 2, p_.comfort_margin));
+    least = std::min(
+      least, least_margin(slack_point(from, i), to, p_.leg_margin / 2, p_.comfort_margin));
   }
   return least;
 }
@@ -363,37 +366,83 @@ std::vector<Point> LegPlanner::legs(
 std::vector<Point> LegPlanner::shortest(
   const std::vector<Point> & nodes, const std::optional<Point> & previous) const
 {
+  // A* that prices a leg by its length and the clearance at its two ends until it is the most
+  // promising one left. Only then is it checked against the map, first its centreline and then
+  // from around its start: checking is nearly all the work, and most legs never matter.
+  struct Leg
+  {
+    double least;    // bound on the whole route through this leg
+    double before;   // cost up to `from`
+    double margin;   // least clearance, as far as it is known
+    std::size_t from, to;
+    int checks;      // 0: ends only, 1: centreline, 2: all
+    bool operator>(const Leg & other) const {return least > other.least;}
+  };
   const Point & robot = nodes.front();
-  constexpr double kNone = std::numeric_limits<double>::infinity();
   const std::size_t n = nodes.size();
-  std::vector<double> best(n, kNone);
+  // Clearance at each corner, and at the worst place a robot starting from it may be.
+  std::vector<double> here(n), around(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    here[i] = around[i] = std::min(p_.comfort_margin, margin(nodes[i]));
+    for (int k = 0; i > 0 && k < kSlackPoints; ++k) {
+      around[i] = std::min(around[i], margin(slack_point(nodes[i], k)));
+    }
+  }
+  const auto rest = [&](std::size_t i) {
+      return i + 1 == n ? 0.0 : distance(nodes[i], nodes[n - 1]) + p_.corner_cost;
+    };
+  std::priority_queue<Leg, std::vector<Leg>, std::greater<Leg>> open;
+  const auto push = [&](Leg leg) {
+      leg.least = leg.before + cost(nodes[leg.from], nodes[leg.to], leg.margin) + rest(leg.to);
+      open.push(leg);
+    };
+  std::vector<bool> reached(n, false);
   std::vector<std::size_t> from(n, 0);
-  best[0] = 0.0;
-  for (std::size_t j = 1; j < n; ++j) {
-    for (std::size_t i = 0; i < j; ++i) {
-      if (best[i] + distance(nodes[i], nodes[j]) + p_.corner_cost >= best[j]) {
-        continue;
+  const auto reach = [&](std::size_t i, double total) {
+      reached[i] = true;
+      if (i > 0 && around[i] < p_.leg_margin / 2) {
+        return;
       }
-      double margin = 0.0;
-      if (i == 0) {
-        if (!can_switch(robot, previous, nodes[j], p_.leg_margin)) {
-          continue;
-        }
-        margin = least_margin(robot, nodes[j], -p_.half_width, p_.comfort_margin);
-      } else {
-        margin = slack_margin(nodes[i], nodes[j]);
-        if (margin < p_.leg_margin / 2) {
-          continue;
+      for (std::size_t j = i + 1; j < n; ++j) {
+        if (!reached[j]) {
+          push({0.0, total, std::min(around[i], here[j]), i, j, 0});
         }
       }
-      const double total = best[i] + cost(nodes[i], nodes[j], margin);
-      if (total < best[j]) {
-        best[j] = total;
-        from[j] = i;
+    };
+  reach(0, 0.0);
+  while (!open.empty() && !reached[n - 1]) {
+    Leg leg = open.top();
+    open.pop();
+    if (reached[leg.to]) {
+      continue;
+    }
+    const Point & a = nodes[leg.from];
+    const Point & b = nodes[leg.to];
+    if (leg.checks == 2) {
+      from[leg.to] = leg.from;
+      reach(leg.to, leg.before + cost(a, b, leg.margin));
+    } else if (leg.from == 0) {
+      if (can_switch(robot, previous, b, p_.leg_margin)) {
+        leg.margin = least_margin(robot, b, -p_.half_width, p_.comfort_margin);
+        leg.checks = 2;
+        push(leg);
+      }
+    } else if (leg.checks == 0) {
+      const double centre = least_margin(a, b, p_.leg_margin, p_.comfort_margin);
+      if (centre >= p_.leg_margin) {
+        leg.margin = std::min(leg.margin, centre);
+        leg.checks = 1;
+        push(leg);
+      }
+    } else {
+      leg.margin = slack_margin(a, b, leg.margin);
+      leg.checks = 2;
+      if (leg.margin >= p_.leg_margin / 2) {
+        push(leg);
       }
     }
   }
-  if (best[n - 1] == kNone) {
+  if (!reached[n - 1]) {
     return {};
   }
   std::vector<Point> out;

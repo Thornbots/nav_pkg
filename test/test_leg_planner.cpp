@@ -16,8 +16,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "field.hpp"
@@ -26,6 +29,8 @@ namespace thornbots_nav
 {
 namespace
 {
+// Map reads for one path. Counted rather than timed, so a busy machine cannot fail the test.
+constexpr std::size_t kMostLookups = 2000000;
 
 // Independent of FieldGrid: does the axis-aligned chassis square overlap any shape?
 double true_margin(const std::vector<Rect> & shapes, const Point & p, double half)
@@ -204,6 +209,45 @@ TEST(LegPlanner, ImpassableDoorwayGivesNoLegs)
   }
   EXPECT_TRUE(planner.legs({-5.25, -0.8}, std::nullopt, path, {-2.0, -0.65}).empty());
   EXPECT_TRUE(planner.legs(kHome, std::nullopt, {}, kPipes).empty());
+}
+
+// Paths from the real Nav2 planner (test/data/README.md). The plan() above follows walls less
+// closely, so it never needed the many corners beside a path that made these take up to 0.9 s.
+TEST(LegPlanner, RealNav2PathsGiveTheSameLegsForLittleWork)
+{
+  std::ifstream file(std::string(TEST_DATA_DIR) + "/nav2_paths.txt");
+  ASSERT_TRUE(file);
+  int cases = 0;
+  for (std::string name, path_line, legs_line; std::getline(file, name) &&
+    std::getline(file, path_line) && std::getline(file, legs_line); ++cases)
+  {
+    SCOPED_TRACE(name);
+    const bool blue = name.rfind("blue", 0) == 0;
+    const LegPlanner planner(leg_params(), make_grid(field_shapes(), blue));
+    // Millimetres, each point relative to the one before.
+    std::vector<Point> path;
+    std::istringstream points(path_line);
+    int x = 0, y = 0;
+    for (int dx = 0, dy = 0; points >> dx >> dy; ) {
+      x += dx;
+      y += dy;
+      path.push_back({x / 1000.0, y / 1000.0});
+    }
+    ASSERT_GT(path.size(), 100u);
+    std::vector<Point> expected;
+    std::istringstream corners(legs_line);
+    for (Point p; corners >> p.x >> p.y; ) {
+      expected.push_back(p);
+    }
+    const Point goal = expected.back();
+    const auto legs = planner.legs(path.front(), path.front(), path, goal);
+    ASSERT_EQ(legs.size(), expected.size());
+    for (std::size_t i = 0; i < legs.size(); ++i) {
+      EXPECT_LT(distance(legs[i], expected[i]), 1e-3) << "corner " << i;
+    }
+    EXPECT_LT(planner.lookups(), kMostLookups);
+  }
+  EXPECT_EQ(cases, 6);
 }
 
 }  // namespace
