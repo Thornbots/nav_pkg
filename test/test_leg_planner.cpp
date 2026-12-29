@@ -30,7 +30,7 @@ namespace thornbots_nav
 namespace
 {
 // Map reads for one path. Counted rather than timed, so a busy machine cannot fail the test.
-constexpr std::size_t kMostLookups = 2000000;
+constexpr std::size_t kMostLookups = 700000;
 
 // Independent of FieldGrid: does the axis-aligned chassis square overlap any shape?
 double true_margin(const std::vector<Rect> & shapes, const Point & p, double half)

@@ -32,6 +32,7 @@ constexpr double kGapReach = 0.2;     // m either side of a gap's middle that se
 constexpr double kGapSearch = 2.0;    // m from the middle to look for a corner
 constexpr double kGapTilt = 0.0175;   // rad between the lines tried
 constexpr int kGapTilts = 4;
+constexpr double kGapCornerSpacing = 0.10;  // m between corners tried beside the path; README
 constexpr double kNarrowWeight = 20.0;  // m of driving per m short of comfort_margin
 constexpr int kSlackPoints = 8;
 
@@ -340,6 +341,7 @@ std::vector<Point> LegPlanner::legs(
     return out;
   }
   // A narrow gap may need corners beside the path.
+  std::vector<Point> beside;  // thinned: hundreds would take too long
   nodes.assign(1, robot);
   last = robot;
   for (std::size_t i = 0; i < path.size(); ++i) {
@@ -355,8 +357,13 @@ std::vector<Point> LegPlanner::legs(
       ++end;
     }
     for (const double side : {-1.0, 1.0}) {
-      const auto corners = gap_corners(path, i, end, side);
-      nodes.insert(nodes.end(), corners.begin(), corners.end());
+      for (const auto & corner : gap_corners(path, i, end, side)) {
+        const auto close = [&](const Point & p) {return distance(p, corner) < kGapCornerSpacing;};
+        if (std::none_of(beside.begin(), beside.end(), close)) {
+          beside.push_back(corner);
+          nodes.push_back(corner);
+        }
+      }
     }
   }
   nodes.push_back(goal);

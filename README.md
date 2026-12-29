@@ -125,6 +125,23 @@ or be shoved, anywhere the map has a safe way out of.
 
 No wire or firmware change is needed.
 
+**Beside a narrow gap it doesn't try every corner.** Of corners closer together than
+`kGapCornerSpacing` (0.10 m, in [`leg_planner.cpp`](src/leg_planner.cpp)) only the first is tried.
+Trying all of them held up `waypoint_nav` for up to 0.30 s on an x86 test machine; now it's at most
+15 ms, unmeasured on the Orin. Every leg and stop passes the same clearance checks, but some
+routes are worse. Compared with trying all, on 1049 captured Nav2 paths:
+
+| | Red (524) | Blue (525) |
+| --- | --- | --- |
+| Routes changed | 151 | 335 |
+| Length, mean and most | +0.02 m, +0.48 m | +0.05 m, +0.73 m |
+| More legs | 2 | 47 |
+| Tightest gap smaller by over 1 cm | 26, at worst 8.0 to 4.0 cm | 133, at worst 10.1 to 4.0 cm |
+| More stops in the doorway, fewer | 2, 8 | 43, 152 |
+
+The robot spins at a stop, and the tightest leave it 2.0 cm, with or without this
+([#19](https://github.com/Thornbots/nav_pkg/issues/19)). No route gained a stop within 10 cm of a zone.
+
 **It plans again only when something changed:** a new destination, a new game, or a leg that
 is no longer clear from the robot's pose. A reply to an older request is ignored.
 

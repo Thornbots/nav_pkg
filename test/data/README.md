@@ -6,6 +6,6 @@
 
 1. Its name, starting with the team.
 2. Its points in millimetres, `dx dy` from the point before; the first is from the field's centre.
-3. The corners `LegPlanner::legs()` gave for it in `e48eac8`, `x y` in metres, ending at the goal.
+3. The corners `LegPlanner::legs()` gives for it, `x y` in metres, ending at the goal.
 
 Only a change meant to alter routes may change the third lines. Say so in its commit.
