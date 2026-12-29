@@ -23,7 +23,7 @@ find_package(tf2_ros REQUIRED)
 find_package(dji_serial_bridge REQUIRED)
 
 # Pure logic (no rclcpp), unit-tested standalone.
-add_library(route_core STATIC 
+add_library(route_core STATIC
   src/leg_planner.cpp src/planned_route.cpp src/route_core.cpp src/square_core.cpp)
 target_compile_features(route_core PUBLIC cxx_std_17)
 target_include_directories(route_core PUBLIC

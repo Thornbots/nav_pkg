@@ -253,6 +253,37 @@ TEST(PlannedRoute, APoseJumpWithoutNav2StopsTheRobotAndItRecovers)
   EXPECT_EQ(run.route.source(), Source::kPlan);
 }
 
+// README's bound: the last checked goal for fallback_delay_s and two polls more, then a hold,
+// or the fixed route once the robot is near enough to join it.
+TEST(PlannedRoute, ARetreatWithoutNav2LeavesTheLastGoalSoon)
+{
+  double farthest = 0.0;
+  int held = 0;
+  for (const double driven : {0.3, 0.6, 1.0, 1.5, 2.0}) {
+    Drive run({-3.0, 3.0});  // the far half, metres from the fixed route
+    EXPECT_FALSE(run.drive_to(kPipes, driven));
+    ASSERT_EQ(run.route.source(), Source::kPlan);
+    run.nav2_alive = false;
+    run.hp = 100.0;
+    const Point start = run.robot;
+    const double ordered = run.now;
+    double decided = ordered;
+    Point at = start;
+    do {
+      decided = run.now;
+      at = run.robot;
+      run.tick();
+    } while (run.route.source() != Source::kHold && run.route.source() != Source::kFixed &&
+      run.now < ordered + 5.0);
+    held += run.route.source() == Source::kHold;
+    EXPECT_LE(decided - ordered, planned_params().fallback_delay + 2 * kTick + 1e-6);
+    farthest = std::max(farthest, distance(start, at));
+    EXPECT_GE(run.least, 0.0);
+  }
+  EXPECT_GT(held, 0);
+  EXPECT_LT(farthest, 2.1);
+}
+
 TEST(PlannedRoute, RecoversFromAHoldOnTheFixedRoute)
 {
   Drive run(kHome);

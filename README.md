@@ -142,12 +142,17 @@ the point and **spins there**, which can touch a wall in a tight spot. A checked
 | Case | What the robot does |
 | --- | --- |
 | Nav2 dead or failing, fixed route clear | drives the fixed route after `fallback_delay_s` |
-| Nav2 dead or failing, fixed route blocked or the robot off it | drives to its last goal for up to `fallback_delay_s` while the way there is clear on the map (about 2 m at full speed), then holds |
+| Nav2 dead or failing, fixed route blocked or the robot off it | drives to its last goal for up to `fallback_delay_s` and two polls (1.2 s, about 2 m at full speed) while the way there is clear on the map, then holds |
 | Pose more than `start_overlap_m` inside an obstacle | holds until the pose is clear |
 | Destination blocked | as for a failing Nav2 |
 | No new pose for `pose_timeout_s` | holds at the last pose, and continues when poses return |
 | `waypoint_nav` itself restarted, no plan yet | the MCB drives to its last goal for up to `fallback_delay_s`, then as above |
 | Normal replanning | keeps its goal while the leg to it is clear |
+
+That 1.2 s is deliberate. The leg is checked again at every poll, on a map that also blocks the
+zones, so by the map the robot reaches no wall or zone; it only turns back late. A shorter delay would
+turn one slow reply into a hold, whose spin has no wall check. Lower `plan_timeout_s` and
+`fallback_delay_s` once planning time is measured on the Orin with YOLO running.
 
 A hold stays put while the pose drifts, and moves only when the pose jumps more than 0.5 m.
 
