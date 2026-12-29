@@ -87,8 +87,19 @@ void RouteCore::on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage
     played_ = false;
     target_ = 0;
     direction_ = 1;
+    ++restarts_;
   }
   step();
+}
+
+void RouteCore::rejoin(int direction)
+{
+  joined_ = false;
+  target_ = 0;
+  direction_ = direction;
+  rejoin_home_ = direction < 0;
+  step();
+  rejoin_home_ = rejoin_home_ && !joined_;
 }
 
 void RouteCore::on_pose(double x, double y)
@@ -142,7 +153,8 @@ bool RouteCore::join()
   if (stage_ > 0 && stage_ < p_.in_game_stage) {
     return true;  // before a game the robot is at home: waypoint 0, outbound
   }
-  const bool returning = hp_ <= p_.retreat_hp_ratio * p_.max_hp;
+  const bool returning = hp_ <= p_.retreat_hp_ratio * p_.max_hp ||
+    (rejoin_home_ && hp_ <= p_.advance_hp_ratio * p_.max_hp);
   const auto start = [&](std::size_t target) {
       target_ = target;
       direction_ = returning ? -1 : 1;
@@ -153,6 +165,9 @@ bool RouteCore::join()
     if (arrived(i)) {
       return start(i);
     }
+  }
+  if (p_.join_anywhere) {
+    return (returning || stage_ == p_.in_game_stage) && start(returning ? 0 : p_.x.size() - 1);
   }
   for (std::size_t i = 0; i + 1 < p_.x.size(); ++i) {
     const bool out = on_leg(i, i + 1), back = on_leg(i + 1, i);

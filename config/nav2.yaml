@@ -1,0 +1,59 @@
+# planner:=nav2 only; README.md, "Nav2 planner". route.yaml still gives the two ends of the
+# route, the HP rules and the fallback route. Lengths are metres.
+waypoint_nav:
+  ros__parameters:
+    # Chassis. The 0.60 m square may be off square by the firmware's 0.06 rad while it
+    # travels, and spins at a goal.
+    half_width_m: 0.32
+    spin_radius_m: 0.42
+    # Clearances. The rules let the field differ by 10%, so the 0.915 m doorway may be
+    # 0.82 m, which leaves 0.09 m a side for these, for control error and for the grid.
+    leg_margin_m: 0.04         # least beside a leg
+    spin_margin_m: 0.02        # least around a goal
+    comfort_margin_m: 0.12     # legs closer than this cost more
+    corner_slack_m: 0.05       # the next leg is clear from anywhere this near a corner
+    corner_cost_m: 1.0         # a corner costs as much as this much more driving
+    handoff_radius_m: 0.25     # firmware WAYPOINT_HANDOFF_RADIUS
+    goal_search_m: 0.3         # a blocked start or goal may move this far
+    start_overlap_m: 0.10      # an estimated pose this far into an obstacle may drive out
+    corner_tolerance_m: 0.2    # start the next leg this near a corner, once it is clear
+    plan_timeout_s: 1.0
+    retry_period_s: 0.3        # the costmap needs 0.2 s to pick up the map
+    fallback_delay_s: 1.0      # without a planned route, then the fixed route
+    pose_timeout_s: 0.5        # without a new pose, hold position
+
+planner_server:
+  ros__parameters:
+    expected_planner_frequency: 5.0
+    planner_plugins: ["GridBased"]
+    GridBased:
+      plugin: "nav2_navfn_planner::NavfnPlanner"
+      tolerance: 0.0
+      use_astar: true
+      allow_unknown: false
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      global_frame: map
+      robot_base_frame: planning_base   # fixed, on /planning/tf; requests carry their start
+      resolution: 0.02
+      # half_width_m + leg_margin_m
+      footprint: "[[0.36, 0.36], [0.36, -0.36], [-0.36, -0.36], [-0.36, 0.36]]"
+      track_unknown_space: true
+      update_frequency: 5.0             # picks up the map; an unchanged map costs nothing
+      publish_frequency: 0.0
+      plugins: ["static_layer", "inflation_layer"]
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_topic: /planning/map
+        map_subscribe_transient_local: true
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        inflation_radius: 0.8
+        cost_scaling_factor: 3.0
+
+lifecycle_manager_planner:
+  ros__parameters:
+    autostart: true
+    node_names: ["planner_server"]
