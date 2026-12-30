@@ -7,7 +7,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""waypoint_nav with the real Nav2 planner, without it, and with it killed."""
 import math
 from pathlib import Path
 import signal
@@ -24,7 +23,6 @@ from rclpy.qos import qos_profile_sensor_data
 
 RES, WIDTH, HEIGHT = 0.02, 624, 424
 ORIGIN = (-6.230545, -4.249455)
-# The walls around the red doorway, and the perimeter.
 WALLS = [(-6.3, -4.3, 6.3, -3.99), (-6.3, 3.99, 6.3, 4.3), (-6.3, -4.3, -5.99, 4.3),
          (5.99, -4.3, 6.3, 4.3), (-4.01, -3.01, -2.99, -0.99), (-6.0, -0.09, -3.99, 0.09),
          (-3.57, -4.0, -3.41, -3.01)]
@@ -82,7 +80,6 @@ class Stack:
         return self.processes[-1]
 
     def hold(self, x, y, seconds, until=lambda goal: False, hp=400, send_pose=True):
-        """Hold a pose in game; return the goals, stopping at the first that matches."""
         self.goals.clear()
         status = RefSysStatus()
         status.robot_id, status.robot_hp, status.game_stage = 7, hp, 4
@@ -125,7 +122,6 @@ def test_drives_nav2_plans_and_survives_the_planner(stack):
     stack.nav('planner:=nav2')
     assert planned(stack.hold(-5.25, -3.0, 30, planned)[-1])
 
-    # Follow the goals to the far end, as the firmware would.
     x, y, seen = -5.25, -3.0, []
     for _ in range(400):
         goal = stack.hold(x, y, 5, lambda _: True)[-1]
@@ -139,13 +135,11 @@ def test_drives_nav2_plans_and_survives_the_planner(stack):
     assert math.dist((x, y), (0.0, -2.4)) < 0.05, seen
     assert seen[-1] == (0.0, -2.4)
 
-    # Dead planner: the plan it already gave stands, and a new trip uses the fixed route.
     planner.send_signal(signal.SIGKILL)
     planner.wait()
     assert set(stack.hold(0.0, -2.4, 2)) == {(0.0, -2.4)}
     assert stack.hold(0.0, -2.4, 10, lambda g: g == (-2.4, -0.55), hp=100)[-1] == (-2.4, -0.55)
 
-    # A respawned planner takes over again on the map it finds latched.
     stack.planner()
     assert planned(stack.hold(-1.0, -1.6, 30, planned, hp=100)[-1])
 
@@ -187,8 +181,6 @@ def test_a_dead_planner_off_the_fixed_route_stops_the_robot(stack):
     assert planned(stack.hold(-5.25, -3.0, 30, planned)[-1])
     planner.send_signal(signal.SIGKILL)
     planner.wait()
-    # Shoved behind the Side High Ground in mid-trip: the old goal and the fixed route are
-    # behind it. The robot follows each goal, as the firmware does.
     x, y = -2.4, -3.0
     for _ in range(50):
         goal = stack.hold(x, y, 5, lambda _: True)[-1]
@@ -199,8 +191,6 @@ def test_a_dead_planner_off_the_fixed_route_stops_the_robot(stack):
     assert math.dist((x, y), (-2.4, -3.0)) < 0.5
     assert set(stack.hold(x + 0.05, y - 0.05, 3)) == {goal}, 'the hold must not follow drift'
 
-    # From here the plan is one leg to the far end, which is a fixed waypoint too. The fixed
-    # route cannot be joined here, so this goal can only be the plan's.
     stack.planner()
     assert stack.hold(x, y, 30, lambda g: g != goal)[-1] == (0.0, -2.4)
 

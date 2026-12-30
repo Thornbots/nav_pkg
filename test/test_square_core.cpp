@@ -42,9 +42,9 @@ TEST(SquareCore, NoGoalBeforeTheFirstPose)
 TEST(SquareCore, LoopsPlusXThenPlusYFromTheFirstPose)
 {
   SquareCore core(1.0, 0.2);
-  core.on_pose(2.0, -3.0);  // anchors corner 0; first target is +x
+  core.on_pose(2.0, -3.0);
   expect_goal(core, 3.0, -3.0, 1);
-  core.on_pose(2.5, -3.0);  // half way: not there yet
+  core.on_pose(2.5, -3.0);
   expect_goal(core, 3.0, -3.0, 1);
   core.on_pose(2.9, -3.0);
   expect_goal(core, 3.0, -2.0, 2);
@@ -52,7 +52,7 @@ TEST(SquareCore, LoopsPlusXThenPlusYFromTheFirstPose)
   expect_goal(core, 2.0, -2.0, 3);
   core.on_pose(2.1, -2.0);
   expect_goal(core, 2.0, -3.0, 0);
-  core.on_pose(2.0, -2.9);  // back home: loop again
+  core.on_pose(2.0, -2.9);
   expect_goal(core, 3.0, -3.0, 1);
 }
 
@@ -60,7 +60,7 @@ TEST(SquareCore, LaterPosesNeverMoveTheAnchor)
 {
   SquareCore core(1.0, 0.2);
   core.on_pose(0.0, 0.0);
-  core.on_pose(5.0, 5.0);  // far from everything
+  core.on_pose(5.0, 5.0);
   expect_goal(core, 1.0, 0.0, 1);
 }
 
@@ -68,7 +68,7 @@ TEST(SquareCore, ToleranceIsInclusiveAndSideScales)
 {
   SquareCore core(2.0, 0.25);
   core.on_pose(0.0, 0.0);
-  core.on_pose(1.75, 0.0);  // exactly 0.25 m short
+  core.on_pose(1.75, 0.0);
   expect_goal(core, 2.0, 2.0, 2);
 }
 
@@ -84,5 +84,5 @@ TEST(SquareCore, RejectsBadParameters)
   EXPECT_NO_THROW(SquareCore(1.0, 0.2));
 }
 
-}  // namespace
-}  // namespace thornbots_nav
+}
+}

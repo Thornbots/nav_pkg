@@ -23,9 +23,8 @@ namespace thornbots_nav
 
 namespace
 {
-// Corner offsets in units of the side, in visiting order.
 constexpr std::array<std::array<double, 2>, 4> kCorners{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
-}  // namespace
+}
 
 SquareCore::SquareCore(double side_m, double tolerance_m)
 : side_(side_m), tolerance_(tolerance_m)
@@ -60,4 +59,4 @@ std::optional<Goal> SquareCore::goal() const
   return Goal{*x0_ + side_ * c[0], *y0_ + side_ * c[1], target_};
 }
 
-}  // namespace thornbots_nav
+}

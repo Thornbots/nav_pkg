@@ -27,12 +27,12 @@ namespace thornbots_nav
 
 namespace
 {
-constexpr double kPathStep = 0.10;    // m between path points considered as corners
-constexpr double kGapReach = 0.2;     // m either side of a gap's middle that set its direction
-constexpr double kGapSearch = 2.0;    // m from the middle to look for a corner
-constexpr double kGapTilt = 0.0175;   // rad between the lines tried
+constexpr double kPathStep = 0.10;    // m
+constexpr double kGapReach = 0.2;     // m
+constexpr double kGapSearch = 2.0;    // m
+constexpr double kGapTilt = 0.0175;   // rad
 constexpr int kGapTilts = 4;
-constexpr double kGapCornerSpacing = 0.10;  // m between corners tried beside the path; README
+constexpr double kGapCornerSpacing = 0.10;  // m; smaller plans too slowly, see README
 constexpr double kNarrowWeight = 20.0;  // m of driving per m short of comfort_margin
 constexpr int kSlackPoints = 8;
 
@@ -40,7 +40,7 @@ Point between(const Point & a, const Point & b, double t)
 {
   return {a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)};
 }
-}  // namespace
+}
 
 double distance(const Point & a, const Point & b)
 {
@@ -57,8 +57,6 @@ FieldGrid::FieldGrid(
   {
     throw std::invalid_argument("invalid planning grid");
   }
-  // Distances run from a cell's centre to the nearest edge of a blocked cell. Both
-  // metrics separate: nearest along each row first, then combined over rows.
   const int w = static_cast<int>(width), h = static_cast<int>(height);
   const int reach = static_cast<int>(std::ceil(kReach / resolution)) + 1;
   const auto edge = [&](int cells) {
@@ -270,8 +268,6 @@ double LegPlanner::cost(const Point & from, const Point & to, double margin) con
          kNarrowWeight * std::max(0.0, p_.comfort_margin - margin);
 }
 
-// Corners for driving straight through the tight stretch path[first..last]: on lines through
-// its narrowest point, tilted a little, where they reach floor to spin on at either side.
 std::vector<Point> LegPlanner::gap_corners(
   const std::vector<Point> & path, std::size_t first, std::size_t last, double side) const
 {
@@ -321,7 +317,6 @@ std::vector<Point> LegPlanner::legs(
   if (!can_spin(goal)) {
     return {};
   }
-  // Corners are taken in path order, each moved to where the chassis may stop and spin.
   const auto add = [this](std::vector<Point> & nodes, const Point & p) {
       if (const auto corner = usable_goal(p)) {
         nodes.push_back(*corner);
@@ -340,8 +335,7 @@ std::vector<Point> LegPlanner::legs(
   if (!out.empty()) {
     return out;
   }
-  // A narrow gap may need corners beside the path.
-  std::vector<Point> beside;  // thinned: hundreds would take too long
+  std::vector<Point> beside;
   nodes.assign(1, robot);
   last = robot;
   for (std::size_t i = 0; i < path.size(); ++i) {
@@ -373,21 +367,18 @@ std::vector<Point> LegPlanner::legs(
 std::vector<Point> LegPlanner::shortest(
   const std::vector<Point> & nodes, const std::optional<Point> & previous) const
 {
-  // A* that prices a leg by its length and the clearance at its two ends until it is the most
-  // promising one left. Only then is it checked against the map, first its centreline and then
-  // from around its start: checking is nearly all the work, and most legs never matter.
+  // Only the most promising leg is checked against the map: checking is nearly all the work.
   struct Leg
   {
-    double least;    // bound on the whole route through this leg
-    double before;   // cost up to `from`
-    double margin;   // least clearance, as far as it is known
+    double least;
+    double before;
+    double margin;
     std::size_t from, to;
     int checks;      // 0: ends only, 1: centreline, 2: all
     bool operator>(const Leg & other) const {return least > other.least;}
   };
   const Point & robot = nodes.front();
   const std::size_t n = nodes.size();
-  // Clearance at each corner, and at the worst place a robot starting from it may be.
   std::vector<double> here(n), around(n);
   for (std::size_t i = 0; i < n; ++i) {
     here[i] = around[i] = std::min(p_.comfort_margin, margin(nodes[i]));
@@ -460,4 +451,4 @@ std::vector<Point> LegPlanner::shortest(
   return out;
 }
 
-}  // namespace thornbots_nav
+}

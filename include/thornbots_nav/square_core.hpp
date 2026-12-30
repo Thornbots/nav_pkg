@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// ROS-free off-field test route: a square anchored at the first pose.
-
 #pragma once
 
 #include <cstddef>
@@ -24,18 +22,13 @@
 namespace thornbots_nav
 {
 
-// Loops start -> (+side, 0) -> (+side, +side) -> (0, +side) -> start, in field
-// +x/+y for either team (no mirroring), ignoring HP and game stage.
 class SquareCore
 {
 public:
-  // Throws std::invalid_argument unless side_m and tolerance_m are finite and
-  // > 0 and tolerance_m < side_m / 2.
   SquareCore(double side_m, double tolerance_m);
 
   void on_pose(double x, double y);
 
-  // Empty until the first pose, which becomes corner 0.
   std::optional<Goal> goal() const;
 
 private:
@@ -46,4 +39,4 @@ private:
   std::size_t target_{1};
 };
 
-}  // namespace thornbots_nav
+}

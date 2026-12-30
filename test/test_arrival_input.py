@@ -7,7 +7,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Arrival follows the held navigation input and checks its coordinate frame."""
 from pathlib import Path
 import signal
 import subprocess
@@ -55,7 +54,7 @@ def test_arrival_uses_held_position():
             spin(.02)
         status = RefSysStatus()
         status.robot_id = 7
-        status.robot_hp, status.game_stage = 400, 2  # before the game: start at home
+        status.robot_hp, status.game_stage = 400, 2
         node.create_timer(.05, lambda: ref.publish(status))
         ref.publish(status)
         spin()
@@ -149,7 +148,6 @@ def test_node_killed_mid_route_resumes_the_leg_it_was_on():
             [str(executable), '--ros-args', '--params-file', str(config)]))
 
     def drive(x, y, wanted=None, timeout=10.):
-        """Hold a pose until the wanted goal arrives, or for the timeout; return the goals."""
         goals.clear()
         status = RefSysStatus()
         status.robot_id, status.robot_hp, status.game_stage = 7, 400, 4
@@ -173,12 +171,11 @@ def test_node_killed_mid_route_resumes_the_leg_it_was_on():
         processes[-1].kill()
         processes[-1].wait(timeout=5)
         start()
-        # Only ever the doorway: one goal at waypoint 0 would turn it into the wall.
         assert set(drive(-4., -.55, (-2.4, -.55))) == {(-2.4, -.55)}
         processes[-1].kill()
         processes[-1].wait(timeout=5)
         start()
-        assert drive(-2.4, -3., timeout=3.) == []  # behind a wall: no goal
+        assert drive(-2.4, -3., timeout=3.) == []
         assert drive(-2.4, -.55, (0., -2.4))[-1] == (0., -2.4)
     finally:
         for process in processes:
