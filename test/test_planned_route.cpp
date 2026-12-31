@@ -18,8 +18,10 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "field.hpp"
@@ -32,11 +34,21 @@ namespace
 using Source = PlannedRoute::Source;
 constexpr int kInGame = 4, kPreGame = 2;
 constexpr double kTick = 0.1;
+constexpr double kSpinStart = 0.025;  // m, firmware SPIN_START_RADIUS
+
+const FieldGrid & grid_with(const Doorway & door)
+{
+  static std::map<std::pair<double, double>, FieldGrid> grids;
+  const std::pair<double, double> key{door.wall, door.high_ground};
+  const auto found = grids.find(key);
+  return found != grids.end() ? found->second :
+         grids.emplace(key, make_grid(field_shapes(door))).first->second;
+}
 
 struct Drive
 {
   explicit Drive(Point start, Doorway door = {}, bool with_map = true)
-  : grid(make_grid(field_shapes(door))), checker(leg_params(), grid),
+  : grid(grid_with(door)), checker(leg_params(), grid),
     route(match_route(), leg_params(), planned_params()), robot(start)
   {
     if (with_map) {
@@ -78,6 +90,9 @@ struct Drive
         robot.y += (held->y - robot.y) * step / gap;
       }
       least = std::min(least, checker.margin(robot));
+      if (distance(robot, *held) <= kSpinStart) {
+        least_spin = std::min(least_spin, grid.round(robot) - leg_params().spin_radius);
+      }
     }
   }
 
@@ -97,7 +112,7 @@ struct Drive
   PlannedRoute route;
   Point robot;
   int id{7}, stage{kInGame};
-  double hp{400.0}, now{100.0}, least{10.0};
+  double hp{400.0}, now{100.0}, least{10.0}, least_spin{10.0};
   bool nav2_alive{true}, moving{true}, pose_alive{true};
   int holds{0};
   std::optional<Point> held;
@@ -289,6 +304,138 @@ TEST(PlannedRoute, RecoversFromAHoldOnTheFixedRoute)
   run.robot = {-2.4, -0.55};
   EXPECT_TRUE(run.drive_to(kPipes));
   EXPECT_EQ(run.route.source(), Source::kFixed);
+}
+
+void expect_stops_with_room(Drive & run, double seconds = 8.0)
+{
+  for (const double end = run.now + seconds; run.now < end; ) {
+    run.tick();
+  }
+  ASSERT_TRUE(run.held);
+  EXPECT_LE(distance(run.robot, *run.held), kSpinStart);
+  EXPECT_GE(run.least, 0.0) << "touched while driving";
+  EXPECT_GE(run.least_spin, 0.0) << "touched while spinning at " << run.robot.x << ", "
+                                 << run.robot.y;
+}
+
+TEST(PlannedRoute, APlannerFailureInTheDoorwayStopsWithRoomToSpin)
+{
+  int held = 0;
+  for (const double y : {-0.44, -0.47, -0.61, -0.64}) {
+    for (const double x : {-4.3, -3.9, -3.5, -3.1}) {
+      SCOPED_TRACE(testing::Message() << x << ", " << y);
+      Drive run({x, y});
+      run.nav2_alive = false;
+      expect_stops_with_room(run);
+      held += run.holds > 0;
+    }
+  }
+  EXPECT_GE(held, 4);
+}
+
+TEST(PlannedRoute, APlannerFailureBesideAWallStopsWithRoomToSpin)
+{
+  for (const Point beside : {Point{-5.65, 1.5}, {-4.8, 0.43}, {-2.65, -2.0}, {2.0, 1.65}}) {
+    SCOPED_TRACE(testing::Message() << beside.x << ", " << beside.y);
+    Drive run(beside);
+    run.nav2_alive = false;
+    expect_stops_with_room(run);
+  }
+}
+
+TEST(PlannedRoute, ARetreatWithoutNav2TouchesNothing)
+{
+  for (const Point start : {kHome, Point{-3.0, 3.0}, {-5.65, 1.5}}) {
+    for (double driven = 0.3; driven < 5.0; driven += 0.2) {
+      SCOPED_TRACE(testing::Message() << start.x << ", " << start.y << " after " << driven);
+      Drive run(start);
+      run.drive_to(kPipes, driven);
+      run.nav2_alive = false;
+      run.hp = 100.0;
+      for (int i = 0; i < 100; ++i) {
+        run.tick();
+      }
+      EXPECT_GE(run.least, 0.0);
+      EXPECT_GE(run.least_spin, 0.0);
+    }
+  }
+}
+
+TEST(PlannedRoute, APoseLostInTheDoorwayStopsWithRoomToSpin)
+{
+  for (const double door : {0.0, 0.0475}) {
+    int lost = 0;
+    for (double driven = 2.0; driven < 4.5; driven += 0.1) {
+      Drive run(kHome, {door, door});
+      EXPECT_FALSE(run.drive_to(kPipes, driven));
+      if (run.robot.x < -4.4 || run.robot.x > -2.9) {
+        continue;
+      }
+      ++lost;
+      SCOPED_TRACE(testing::Message() << run.robot.x << ", " << run.robot.y);
+      run.pose_alive = false;
+      expect_stops_with_room(run);
+    }
+    EXPECT_GT(lost, 3);
+  }
+}
+
+TEST(PlannedRoute, EveryHoldOnTheFieldHasRoomToSpin)
+{
+  const auto grid = make_grid(field_shapes());
+  const LegPlanner checker(leg_params(), grid);
+  int holds = 0, silent = 0;
+  for (double x = -5.9; x < 5.9; x += 0.11) {
+    for (double y = -3.9; y < 3.9; y += 0.13) {
+      const Point robot{x, y};
+      if (checker.margin(robot) < 0.0) {
+        continue;
+      }
+      PlannedRoute route(match_route(), leg_params(), planned_params());
+      route.set_map(grid);
+      route.on_ref_sys(7, false, 400.0, kInGame);
+      for (double now = 100.0; now < 101.5; now += kTick) {
+        route.on_pose(x, y, now);
+        if (const auto request = route.poll(now)) {
+          route.on_plan_failed(request->id, "no planner");
+        }
+      }
+      if (route.source() != Source::kHold) {
+        silent += route.source() == Source::kNone;
+        continue;
+      }
+      ++holds;
+      const Point hold = *route.goal();
+      EXPECT_TRUE(checker.can_spin(hold)) << x << ", " << y;
+      EXPECT_TRUE(checker.leg_clear(robot, hold, 0.0)) << x << ", " << y;
+    }
+  }
+  EXPECT_GT(holds, 1000);
+  EXPECT_LT(silent, holds / 100) << "no reachable room";
+}
+
+TEST(PlannedRoute, HoldsAtTheFirstGoalOnlyWithRoom)
+{
+  Drive run({-5.85, -2.5});
+  run.nav2_alive = false;
+  for (int i = 0; i < 50; ++i) {
+    run.tick();
+    ASSERT_FALSE(run.route.goal()) << "a hold inside a wall would start an idle robot spinning";
+  }
+  EXPECT_TRUE(run.route.stuck());
+}
+
+TEST(PlannedRoute, WithoutAMapALostPoseKeepsTheFixedGoal)
+{
+  Drive run(kHome, {}, false);
+  EXPECT_FALSE(run.drive_to(kPipes, 1.0));
+  const Point goal = *run.route.goal();
+  run.pose_alive = false;
+  for (int i = 0; i < 20; ++i) {
+    run.tick();
+    ASSERT_TRUE(run.route.goal());
+    EXPECT_EQ(distance(*run.route.goal(), goal), 0.0);
+  }
 }
 
 TEST(PlannedRoute, AHoldFollowsAPoseJumpButNotDrift)

@@ -35,6 +35,9 @@ constexpr int kGapTilts = 4;
 constexpr double kGapCornerSpacing = 0.10;  // m; smaller plans too slowly, see README
 constexpr double kNarrowWeight = 20.0;  // m of driving per m short of comfort_margin
 constexpr int kSlackPoints = 8;
+constexpr double kHoldReach = 3.0;     // m; every pose on the field has spin room within 2.6
+constexpr double kHoldRoomReach = 1.5;  // m, driven at most for hold_spin_margin
+constexpr double kCoastStep = 0.10;    // m
 
 Point between(const Point & a, const Point & b, double t)
 {
@@ -106,6 +109,12 @@ std::optional<std::size_t> FieldGrid::cell(const Point & p, double & dx, double 
   return static_cast<std::size_t>(row) * width_ + static_cast<std::size_t>(col);
 }
 
+Point FieldGrid::centre(const Point & p) const
+{
+  return {origin_.x + resolution_ * (std::floor((p.x - origin_.x) / resolution_) + 0.5),
+    origin_.y + resolution_ * (std::floor((p.y - origin_.y) / resolution_) + 0.5)};
+}
+
 double FieldGrid::square(const Point & p) const
 {
   double dx = 0.0, dy = 0.0;
@@ -128,19 +137,21 @@ void validate(const LegParams & p)
               "half_width, spin_radius, handoff_radius and corner_slack must be > 0");
     }
   }
-  for (const double v : {p.leg_margin, p.spin_margin, p.comfort_margin, p.corner_cost,
-      p.goal_search, p.start_overlap})
+  for (const double v : {p.leg_margin, p.spin_margin, p.hold_spin_margin, p.comfort_margin,
+      p.corner_cost, p.goal_search, p.start_overlap})
   {
     if (!std::isfinite(v) || v < 0.0) {
       throw std::invalid_argument("margins, costs and search distances must be >= 0");
     }
   }
-  if (p.comfort_margin < p.leg_margin || p.start_overlap >= p.half_width ||
-    std::max(p.half_width + p.comfort_margin, p.spin_radius + p.spin_margin) >= FieldGrid::kReach)
+  if (p.comfort_margin < p.leg_margin || p.hold_spin_margin < p.spin_margin ||
+    p.start_overlap >= p.half_width ||
+    std::max(p.half_width + p.comfort_margin, p.spin_radius + p.hold_spin_margin) >=
+    FieldGrid::kReach)
   {
     throw std::invalid_argument(
-            "need leg_margin <= comfort_margin, start_overlap < half_width, and "
-            "clearances under 1 m");
+            "need leg_margin <= comfort_margin, spin_margin <= hold_spin_margin, "
+            "start_overlap < half_width, and clearances under 1 m");
   }
 }
 
@@ -150,9 +161,14 @@ LegPlanner::LegPlanner(LegParams params, FieldGrid grid)
   validate(p_);
 }
 
+bool LegPlanner::has_room(const Point & p, double spin_margin) const
+{
+  return grid_.round(p) >= p_.spin_radius + spin_margin && margin(p) >= p_.leg_margin;
+}
+
 bool LegPlanner::can_spin(const Point & p) const
 {
-  return grid_.round(p) >= p_.spin_radius + p_.spin_margin && margin(p) >= p_.leg_margin;
+  return has_room(p, p_.spin_margin);
 }
 
 bool LegPlanner::leg_clear(const Point & from, const Point & to, double min_margin) const
@@ -230,6 +246,56 @@ std::optional<Point> LegPlanner::usable_start(const Point & robot) const
     robot, [&](const Point & q) {
       return margin(q) >= p_.leg_margin && leg_clear(robot, q, p_.leg_margin);
     });
+}
+
+std::optional<Point> LegPlanner::hold_point(
+  const Point & robot, const std::optional<Point> & heading, double coast) const
+{
+  if (margin(robot) < -p_.start_overlap) {
+    return std::nullopt;
+  }
+  std::vector<Point> from{robot};
+  if (heading && leg_clear(robot, *heading, 0.0)) {
+    const double length = distance(robot, *heading);
+    for (double s = kCoastStep; s < std::min(coast, length); s += kCoastStep) {
+      from.push_back(between(robot, *heading, s / length));
+    }
+  }
+  const auto reachable = [&](const Point & to, double least) {
+      return std::all_of(
+        from.begin(), from.end(), [&](const Point & p) {return leg_clear(p, to, least);});
+    };
+  const Point middle = grid_.centre(robot);
+  const double step = grid_.resolution();
+  const int cells = static_cast<int>(kHoldReach / step);
+  std::vector<std::pair<double, Point>> open;
+  if (can_spin(robot)) {
+    open.push_back({0.0, robot});
+  }
+  for (int row = -cells; row <= cells; ++row) {
+    for (int col = -cells; col <= cells; ++col) {
+      const Point q{middle.x + col * step, middle.y + row * step};
+      const double d = distance(robot, q);
+      if (d <= kHoldReach && can_spin(q)) {
+        open.push_back({d, q});
+      }
+    }
+  }
+  std::sort(
+    open.begin(), open.end(), [](const auto & a, const auto & b) {return a.first < b.first;});
+  for (const bool roomy : {true, false}) {
+    for (const double least : {p_.leg_margin, 0.0}) {
+      for (const auto & [d, q] : open) {
+        if (roomy && d > kHoldRoomReach) {
+          break;
+        }
+        if ((!roomy || has_room(q, p_.hold_spin_margin)) && reachable(q, least)) {
+          return q;
+        }
+      }
+    }
+  }
+  return std::nullopt;
 }
 
 double LegPlanner::least_margin(

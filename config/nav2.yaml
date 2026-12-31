@@ -5,6 +5,7 @@ waypoint_nav:
     spin_radius_m: 0.42
     leg_margin_m: 0.04         # least beside a leg
     spin_margin_m: 0.02        # least around a goal
+    hold_spin_margin_m: 0.10   # around a hold, when a point with this much is near
     comfort_margin_m: 0.12     # legs closer than this cost more
     corner_slack_m: 0.05       # the next leg is clear from anywhere this near a corner
     corner_cost_m: 1.0         # a corner costs as much as this much more driving

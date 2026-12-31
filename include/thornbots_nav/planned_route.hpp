@@ -47,7 +47,7 @@ struct PlanRequest
 class PlannedRoute
 {
 public:
-  // kHold sends the robot's own position: with no goal the MCB drives on to its last one.
+  // kHold sends somewhere to stop: with no goal the MCB drives on to its last one.
   enum class Source {kNone, kPlan, kLastGoal, kFixed, kHold};
 
   PlannedRoute(RouteParams route, LegParams legs, PlannedParams params);
@@ -67,7 +67,7 @@ public:
   Source source() const {return source_;}
   int direction() const {return mission_.direction();}
   const std::vector<Point> & legs() const {return legs_;}
-  bool stuck() const {return !goal_ && mission_.off_route();}
+  bool stuck() const {return !goal_ && (no_room_ || mission_.off_route());}
   const std::string & problem() const {return problem_;}
 
 private:
@@ -101,6 +101,8 @@ private:
   bool fallback_{false};
   std::optional<double> no_goal_since_;
   std::optional<Point> hold_;
+  double hold_reach_{0.0};  // m
+  bool no_room_{false};
 
   std::optional<Point> goal_;
   Source source_{Source::kNone};

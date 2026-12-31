@@ -23,11 +23,13 @@ namespace thornbots_nav
 
 namespace
 {
-// A hold moves with the robot only beyond this: after a pose jump, driving back could cross a
+// A hold moves with the robot only this far past where it was chosen: after a pose jump, driving back could cross a
 // wall. Pose drift and braking stay inside it.
 constexpr double kHoldReach = 0.5;  // m
 // So the poll after the first without a goal holds: a normal reply has arrived by then.
 constexpr double kHoldDelay = 0.05;  // s
+constexpr double kBraking = 0.6;  // m
+constexpr double kTopSpeed = 1.7;  // m/s
 
 RouteParams ends_of(const RouteParams & route)
 {
@@ -95,6 +97,7 @@ std::optional<PlanRequest> PlannedRoute::poll(double now)
 {
   goal_.reset();
   source_ = Source::kNone;
+  no_room_ = false;
   const auto target = mission_.goal();
   if (!target) {
     if (mission_.off_route()) {
@@ -235,6 +238,13 @@ void PlannedRoute::choose_goal(double now)
 
 void PlannedRoute::hold(double now)
 {
+  if (!planner_) {
+    if (sent_) {
+      goal_ = sent_;
+      source_ = Source::kFixed;
+    }
+    return;
+  }
   if (!no_goal_since_) {
     no_goal_since_ = now;
   }
@@ -242,8 +252,19 @@ void PlannedRoute::hold(double now)
   if (!hold_ && now - *no_goal_since_ < delay) {
     return;
   }
-  if (!hold_ || distance(*robot_, *hold_) > kHoldReach) {
-    hold_ = robot_;
+  const bool strayed = !hold_ || distance(*robot_, *hold_) > hold_reach_;
+  if (strayed || (!pose_lost_ && !planner_->leg_clear(*robot_, *hold_, 0.0))) {
+    const double coast = kBraking + (pose_lost_ ? p_.pose_timeout * kTopSpeed : 0.0);
+    if (const auto room = planner_->hold_point(*robot_, sent_, coast)) {
+      hold_ = room;
+      hold_reach_ = distance(*robot_, *room) + kHoldReach;
+    } else if (!sent_) {
+      no_room_ = true;  // The MCB has no goal from us, so an idle robot stays still.
+      return;
+    } else if (strayed) {
+      hold_ = robot_;
+      hold_reach_ = kHoldReach;
+    }
   }
   goal_ = sent_ = hold_;
   source_ = Source::kHold;
