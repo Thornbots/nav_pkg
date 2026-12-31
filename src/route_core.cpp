@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Ported from the MCB's SimpleAutoDriveCommand, minus its stuck timer and spin.
-
 #include "thornbots_nav/route_core.hpp"
 
 #include <cmath>
@@ -34,7 +32,7 @@ bool all_finite(const std::vector<double> & values)
   }
   return true;
 }
-}  // namespace
+}
 
 void validate(const RouteParams & p)
 {
@@ -69,18 +67,16 @@ RouteCore::RouteCore(RouteParams params)
 
 void RouteCore::on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage)
 {
-  // ID 0 is unassigned: its team, HP and stage are not measurements.
   if (robot_id == 0) {
     return;
   }
   if (!have_ref_) {
-    is_blue_ = is_blue;  // held for the run, as localization holds its team start
+    is_blue_ = is_blue;
   }
   have_ref_ = true;
   hp_ = hp;
   stage_ = game_stage;
-  // A stage before the game, seen after one, starts the next game's route. Stage 0 does
-  // not count: a rebooted MCB sends it mid-game until the referee's next game status.
+  // Not stage 0: a rebooted MCB sends it mid-game.
   if (stage_ == p_.in_game_stage) {
     played_ = true;
   } else if (played_ && stage_ > 0 && stage_ < p_.in_game_stage) {
@@ -123,10 +119,7 @@ bool RouteCore::arrived(std::size_t i) const
   return std::hypot(x_ - leg_x(i), y_ - p_.y[i]) <= p_.tolerance_m[i];
 }
 
-// Every pose the route itself can produce between leaving `from` anywhere within its
-// tolerance and reaching `to`: the convex hull of that disc and the point `to`. The
-// straight line from any pose in it to `to` stays in it, so joining there drives
-// nowhere the route would not. No margin is added: the doorway has none to give.
+// Hull of `from`'s tolerance disc and `to`. Do not widen it: the doorway has no room to spare.
 bool RouteCore::on_leg(std::size_t from, std::size_t to) const
 {
   if (arrived(from)) {
@@ -138,7 +131,6 @@ bool RouteCore::on_leg(std::size_t from, std::size_t to) const
   if (length <= r) {
     return false;
   }
-  // Cone from `to`, tangent to the disc, up to the tangent points.
   const double px = x_ - leg_x(to), py = y_ - p_.y[to];
   const double along = (px * ax + py * ay) / length;
   const double across = std::abs(px * ay - py * ax) / length;
@@ -146,19 +138,17 @@ bool RouteCore::on_leg(std::size_t from, std::size_t to) const
   return along >= 0.0 && along <= tangent * tangent / length && across * tangent <= along * r;
 }
 
-// Choose the first target. A process that starts mid-game may be a replacement for one
-// that died, so the robot can be anywhere: wait until it is on the route.
 bool RouteCore::join()
 {
   if (stage_ > 0 && stage_ < p_.in_game_stage) {
-    return true;  // before a game the robot is at home: waypoint 0, outbound
+    return true;
   }
   const bool returning = hp_ <= p_.retreat_hp_ratio * p_.max_hp ||
     (rejoin_home_ && hp_ <= p_.advance_hp_ratio * p_.max_hp);
   const auto start = [&](std::size_t target) {
       target_ = target;
       direction_ = returning ? -1 : 1;
-      played_ = true;  // so the next pre-game stage restarts the route at home
+      played_ = true;
       return true;
     };
   for (std::size_t i = 0; i < p_.x.size(); ++i) {
@@ -195,8 +185,6 @@ void RouteCore::step()
   } else if (hp_ <= p_.retreat_hp_ratio * p_.max_hp) {
     wanted = -1;
   }
-  // A flip re-traces the path: the next waypoint in the new direction is the
-  // one just left. Heading out again waits for the game, like advancing does.
   if (wanted != direction_ && (wanted < 0 || in_game)) {
     direction_ = wanted;
     const int flipped = static_cast<int>(target_) + direction_;
@@ -212,4 +200,4 @@ void RouteCore::step()
   }
 }
 
-}  // namespace thornbots_nav
+}

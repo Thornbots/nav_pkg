@@ -29,10 +29,9 @@ namespace thornbots_nav
 {
 namespace
 {
-// Map reads for one path. Counted rather than timed, so a busy machine cannot fail the test.
+// Map reads, not time: a busy machine cannot fail the test.
 constexpr std::size_t kMostLookups = 700000;
 
-// Independent of FieldGrid: does the axis-aligned chassis square overlap any shape?
 double true_margin(const std::vector<Rect> & shapes, const Point & p, double half)
 {
   double least = 10.0;
@@ -75,7 +74,7 @@ TEST(FieldGrid, OffTheGridIsBlocked)
   const FieldGrid open(0.1, {0.0, 0.0}, 20, 10, std::vector<std::uint8_t>(200, 0));
   EXPECT_EQ(open.square({-0.1, 0.5}), 0.0);
   EXPECT_EQ(open.square({std::nan(""), 0.5}), 0.0);
-  EXPECT_NEAR(open.square({1.0, 0.5}), 0.45, 0.06);  // the top and bottom edges
+  EXPECT_NEAR(open.square({1.0, 0.5}), 0.45, 0.06);
   EXPECT_THROW(FieldGrid(0.1, {0.0, 0.0}, 20, 10, {}), std::invalid_argument);
 }
 
@@ -108,15 +107,15 @@ TEST(LegPlanner, LegsCrossNoWall)
 TEST(LegPlanner, AnOverlappedStartMayLeaveButNotGoDeeper)
 {
   const LegPlanner planner(leg_params(), make_grid(field_shapes()));
-  const Point shallow{-5.74, -2.5};  // 0.07 m into the west wall
+  const Point shallow{-5.74, -2.5};
   EXPECT_LT(planner.margin(shallow), 0.0);
   EXPECT_TRUE(planner.leg_clear(shallow, {-5.0, -2.5}, 0.05));
   EXPECT_TRUE(planner.usable_start(shallow));
-  EXPECT_FALSE(planner.leg_clear(shallow, {-5.74, -1.0}, 0.05));  // along the wall
+  EXPECT_FALSE(planner.leg_clear(shallow, {-5.74, -1.0}, 0.05));
   const Point deep{-5.85, -2.5};
   EXPECT_FALSE(planner.leg_clear(deep, {-5.0, -2.5}, 0.05));
   EXPECT_FALSE(planner.usable_start(deep));
-  EXPECT_FALSE(planner.usable_start({-3.5, -2.0}));  // inside the Side High Ground
+  EXPECT_FALSE(planner.usable_start({-3.5, -2.0}));
 }
 
 TEST(LegPlanner, BlockedGoalMovesToTheNearestUsablePoint)
@@ -134,14 +133,11 @@ TEST(LegPlanner, BlockedGoalMovesToTheNearestUsablePoint)
 TEST(LegPlanner, SwitchChecksTheCentrelineTheFirmwareMayFollow)
 {
   const LegPlanner planner(leg_params(), make_grid(field_shapes()));
-  // Just past the doorway wall's end, turning north: clear from here, not from the old goal.
   const Point robot{-3.60, -0.55}, previous{-3.80, -0.55}, north{-3.60, 0.6};
   EXPECT_TRUE(planner.can_switch(robot, std::nullopt, north, 0.0));
   EXPECT_FALSE(planner.can_switch(robot, previous, north, 0.0));
 }
 
-// Plans both ways between the ends and from a grid of starts, for both teams, and checks
-// every leg against the rectangles rather than the grid. Returns how many starts failed.
 int check_everywhere(const Doorway & door)
 {
   int starts = 0, failed = 0;
@@ -191,9 +187,7 @@ int check_everywhere(const Doorway & door)
 
 TEST(LegPlanner, NominalField) {EXPECT_EQ(check_everywhere({}), 0);}
 
-// The rules let the field differ by 10%: a 0.82 m doorway, whichever side moved in. Both
-// ends must still reach each other; from beside the wall's end there may be no legs, which
-// is the fallback's case and not an unsafe goal.
+// A few starts beside the wall's end have no legs; the fallback covers them.
 TEST(LegPlanner, NarrowDoorwayWallMoved) {EXPECT_LE(check_everywhere({0.095, 0.0}), 2);}
 TEST(LegPlanner, NarrowDoorwayHighGroundMoved) {EXPECT_LE(check_everywhere({0.0, 0.095}), 2);}
 TEST(LegPlanner, NarrowDoorwayBothMoved) {EXPECT_LE(check_everywhere({0.0475, 0.0475}), 2);}
@@ -202,7 +196,6 @@ TEST(LegPlanner, ImpassableDoorwayGivesNoLegs)
 {
   const auto grid = make_grid(field_shapes({0.3, 0.0}));
   const LegPlanner planner(leg_params(), grid);
-  // A path drawn straight through it anyway.
   std::vector<Point> path;
   for (double x = -5.25; x < -2.4; x += kRes) {
     path.push_back({x, -0.65});
@@ -211,8 +204,6 @@ TEST(LegPlanner, ImpassableDoorwayGivesNoLegs)
   EXPECT_TRUE(planner.legs(kHome, std::nullopt, {}, kPipes).empty());
 }
 
-// Paths from the real Nav2 planner (test/data/README.md). The plan() above follows walls less
-// closely, so it never needed the many corners beside a path that made these take up to 0.9 s.
 TEST(LegPlanner, RealNav2PathsGiveTheSameLegsForLittleWork)
 {
   std::ifstream file(std::string(TEST_DATA_DIR) + "/nav2_paths.txt");
@@ -224,7 +215,7 @@ TEST(LegPlanner, RealNav2PathsGiveTheSameLegsForLittleWork)
     SCOPED_TRACE(name);
     const bool blue = name.rfind("blue", 0) == 0;
     const LegPlanner planner(leg_params(), make_grid(field_shapes(), blue));
-    // Millimetres, each point relative to the one before.
+    // mm, each relative to the one before
     std::vector<Point> path;
     std::istringstream points(path_line);
     int x = 0, y = 0;
@@ -250,5 +241,5 @@ TEST(LegPlanner, RealNav2PathsGiveTheSameLegsForLittleWork)
   EXPECT_EQ(cases, 6);
 }
 
-}  // namespace
-}  // namespace thornbots_nav
+}
+}

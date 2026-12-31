@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Publishes the current route waypoint as the MCB's NAV_GOAL; see README.md.
-
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -51,7 +49,6 @@ public:
   WaypointNav()
   : Node("waypoint_nav")
   {
-    // "pipes": the match route below; "square": the off-field test square.
     const auto route = declare_parameter("route", std::string("pipes"));
     std::optional<RouteParams> match;
     if (route == "pipes") {
@@ -64,24 +61,20 @@ public:
     } else {
       throw std::invalid_argument("route must be pipes or square, got " + route);
     }
-    // Same frame mcb_relay uses for RELOCALIZE: the MCB's corrected navigation frame.
     frame_id_ = declare_parameter("goal_frame", std::string("map"));
     const double rate_hz = declare_parameter("rate_hz", 10.0);
     if (!std::isfinite(rate_hz) || rate_hz <= 0.0) {
       throw std::invalid_argument("rate_hz must be finite and > 0");
     }
-    // "fixed": the route above; "nav2": plan between its ends, falling back to it.
     const auto planner = declare_parameter("planner", std::string("fixed"));
     if (planner == "nav2") {
       start_planning(match);
     } else if (planner != "fixed") {
       throw std::invalid_argument("planner must be fixed or nav2, got " + planner);
     }
-    // Follow the relay's held correction, including its gate and step limit.
     const auto odom_topic = declare_parameter("odom_topic", std::string("/mcb/navigation_odom"));
 
     pub_ = create_publisher<PointStamped>("/dji_serial_bridge/nav_goal", 10);
-    // Lockstep: a Header at each tick that sends no NAV_GOAL (no goal yet).
     const auto none_topic = declare_parameter("nav_goal_none_topic", std::string(""));
     if (!none_topic.empty()) {
       none_pub_ = create_publisher<std_msgs::msg::Header>(none_topic, 10);
@@ -118,9 +111,6 @@ public:
         }
         log_target();
       });
-    // Lockstep: a best-effort sample sent before a subscription has matched is lost, so
-    // the run waits (epoch zero, wall time) until the referee input has a publisher. The
-    // localization input appears only once the clock runs, and any later sample serves.
     if (declare_parameter("epoch_zero_ready", false)) {
       ready_pub_ = create_publisher<std_msgs::msg::Header>(
         "~/epoch_zero_ready", rclcpp::QoS(1).reliable().transient_local());
@@ -132,7 +122,7 @@ public:
           }
         });
     }
-    // Node clock, so lockstep sim time paces it like every other input.
+    // Node clock, not wall time: lockstep sim paces it.
     timer_ = create_timer(
       std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::duration<double>(1.0 / rate_hz)),
@@ -142,7 +132,6 @@ public:
 private:
   RouteParams load_params()
   {
-    // Defaults come from config/route.yaml; an unset parameter throws.
     const auto array = [this](const char * name) {
         return declare_parameter(name, rclcpp::PARAMETER_DOUBLE_ARRAY).get<std::vector<double>>();
       };
@@ -196,7 +185,6 @@ private:
     planner_ = rclcpp_action::create_client<ComputePath>(this, "compute_path_to_pose");
   }
 
-  // Once the team is known. The planner gets the grid the legs are checked on.
   void load_map()
   {
     if (map_tried_ || !planned_->is_blue()) {
@@ -246,7 +234,7 @@ private:
           planned_->on_plan_failed(id, "the Nav2 planner is not active");
         }
       };
-    // Wall time to the reply: Nav2 times itself on the node clock, which is sim time in sim.
+    // Wall time: Nav2 times itself on the node clock, which is sim time in sim.
     options.result_callback =
       [this, id = request.id, sent = std::chrono::steady_clock::now()](
       const rclcpp_action::ClientGoalHandle<ComputePath>::WrappedResult & result) {
@@ -286,7 +274,6 @@ private:
     const auto source = planned_->source();
     const auto goal = planned_->goal();
     if (source == Source::kHold) {
-      // At once for every new hold, then every 15 s.
       const bool moved = !last_hold_ || distance(*last_hold_, *goal) > 1e-6;
       if (moved || (now() - hold_logged_).seconds() >= 15.0) {
         hold_logged_ = now();
@@ -353,7 +340,7 @@ private:
       return;
     }
     PointStamped msg;
-    msg.header.stamp = now();  // freshly decided
+    msg.header.stamp = now();
     msg.header.frame_id = frame_id_;
     msg.point.x = goal->x;
     msg.point.y = goal->y;
@@ -363,7 +350,7 @@ private:
 
   std::optional<RouteCore> core_;
   std::optional<SquareCore> square_;
-  std::optional<PlannedRoute> planned_;  // planner:=nav2; replaces core_
+  std::optional<PlannedRoute> planned_;
   PlannedRoute::Source last_source_{PlannedRoute::Source::kNone};
   std::optional<Point> last_hold_;
   rclcpp::Time hold_logged_;
@@ -381,7 +368,7 @@ private:
   rclcpp::Publisher<std_msgs::msg::Header>::SharedPtr ready_pub_;
 };
 
-}  // namespace thornbots_nav
+}
 
 int main(int argc, char ** argv)
 {

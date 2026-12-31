@@ -33,8 +33,6 @@ using Source = PlannedRoute::Source;
 constexpr int kInGame = 4, kPreGame = 2;
 constexpr double kTick = 0.1;
 
-// A robot that drives straight at the last goal it was sent, as the firmware does, with
-// Nav2 played by plan(). Every step checks the chassis against the map.
 struct Drive
 {
   explicit Drive(Point start, Doorway door = {}, bool with_map = true)
@@ -168,7 +166,7 @@ TEST(PlannedRoute, FallsBackToTheFixedRouteWithoutNav2AndReturns)
   EXPECT_TRUE(run.drive_to({-5.25, -0.55}));
   EXPECT_EQ(run.route.source(), Source::kFixed);
   EXPECT_TRUE(run.drive_to(kPipes));
-  run.hp = 100.0;  // retreats on the fixed route too
+  run.hp = 100.0;
   EXPECT_TRUE(run.drive_to({-5.25, -0.55}));
   EXPECT_EQ(run.route.source(), Source::kFixed);
   run.nav2_alive = true;
@@ -207,7 +205,6 @@ TEST(PlannedRoute, WithoutAMapItIsTheFixedRoute)
   EXPECT_TRUE(run.requests.empty());
 }
 
-// The next goal is where the robot is, within `seconds`, and stays exactly there.
 void expect_holds(Drive & run, double seconds)
 {
   for (const double end = run.now + seconds; run.now < end; ) {
@@ -219,7 +216,7 @@ void expect_holds(Drive & run, double seconds)
   EXPECT_FALSE(run.route.problem().empty());
   const Point centre = run.robot;
   for (int i = 0; i < 600; ++i) {
-    if (!run.moving) {  // the estimate drifts
+    if (!run.moving) {
       run.robot = {centre.x + 0.1 * std::sin(0.1 * i), centre.y + 0.1 * std::cos(0.1 * i)};
     }
     run.tick();
@@ -232,7 +229,7 @@ void expect_holds(Drive & run, double seconds)
 
 TEST(PlannedRoute, HoldsOffTheRouteWithoutNav2AndRecovers)
 {
-  Drive run({-2.4, -3.0});  // behind the Side High Ground
+  Drive run({-2.4, -3.0});
   run.nav2_alive = false;
   expect_holds(run, 1.2);
   run.nav2_alive = true;
@@ -253,14 +250,12 @@ TEST(PlannedRoute, APoseJumpWithoutNav2StopsTheRobotAndItRecovers)
   EXPECT_EQ(run.route.source(), Source::kPlan);
 }
 
-// README's bound: the last checked goal for fallback_delay_s and two polls more, then a hold,
-// or the fixed route once the robot is near enough to join it.
 TEST(PlannedRoute, ARetreatWithoutNav2LeavesTheLastGoalSoon)
 {
   double farthest = 0.0;
   int held = 0;
   for (const double driven : {0.3, 0.6, 1.0, 1.5, 2.0}) {
-    Drive run({-3.0, 3.0});  // the far half, metres from the fixed route
+    Drive run({-3.0, 3.0});
     EXPECT_FALSE(run.drive_to(kPipes, driven));
     ASSERT_EQ(run.route.source(), Source::kPlan);
     run.nav2_alive = false;
@@ -291,7 +286,7 @@ TEST(PlannedRoute, RecoversFromAHoldOnTheFixedRoute)
   run.nav2_alive = false;
   run.robot = {-2.4, -3.0};
   expect_holds(run, 0.5);
-  run.robot = {-2.4, -0.55};  // carried back onto it
+  run.robot = {-2.4, -0.55};
   EXPECT_TRUE(run.drive_to(kPipes));
   EXPECT_EQ(run.route.source(), Source::kFixed);
 }
@@ -330,17 +325,16 @@ TEST(PlannedRoute, ReplanningOnTheMoveDoesNotHoldUnlessTheReplyIsLost)
   for (const bool lost : {false, true}) {
     Drive run(kHome);
     EXPECT_FALSE(run.drive_to(kPipes, 1.0));
-    run.robot = {-2.4, -3.0};  // the leg is now blocked
+    run.robot = {-2.4, -3.0};
     run.nav2_alive = !lost;
     run.tick();
     run.nav2_alive = true;
     EXPECT_TRUE(run.drive_to(kPipes));
     EXPECT_EQ(run.holds > 0, lost);
-    EXPECT_LE(run.holds, 12);  // plan_timeout, then the retry
+    EXPECT_LE(run.holds, 12);
   }
 }
 
-// Each of these makes the request that is out stale; its reply must then change nothing.
 void expect_late_reply_ignored(const std::function<void(Drive &)> & change)
 {
   Drive run(kHome);
@@ -374,7 +368,6 @@ TEST(PlannedRoute, LateReplyForAnOldMapOrTeamIsIgnored)
 
 TEST(PlannedRoute, LateReplyForAnOldGameIsIgnored)
 {
-  // The robot goes home as the next game is set up, so both games ask for the same goal.
   expect_late_reply_ignored([](Drive & run) {run.stage = kPreGame;});
   expect_late_reply_ignored(
     [](Drive & run) {
@@ -405,13 +398,13 @@ TEST(PlannedRoute, PoseJumpReplansOrStopsButNeverCrossesAWall)
 {
   Drive run(kHome);
   EXPECT_FALSE(run.drive_to(kPipes, 1.0));
-  run.robot = {-2.4, -3.0};  // the other side of the Side High Ground
+  run.robot = {-2.4, -3.0};
   EXPECT_TRUE(run.drive_to(kPipes));
   EXPECT_EQ(run.requests.size(), 2u);
 
   run.hp = 100.0;
   run.tick();
-  run.robot = {-3.5, -2.0};  // inside it: no goal is safe
+  run.robot = {-3.5, -2.0};
   run.moving = false;
   expect_holds(run, 0.5);
   EXPECT_EQ(run.route.problem(), "the robot's pose is inside an obstacle");
@@ -430,9 +423,9 @@ TEST(PlannedRoute, LeavesAWallItsPoseOverlaps)
 TEST(PlannedRoute, BlockedDestinationMovesOrFallsBackToNothing)
 {
   auto near = match_route();
-  near.y.back() = -2.55;  // too close to the bucket to spin
+  near.y.back() = -2.55;
   auto inside = match_route();
-  inside.x.back() = -3.5;  // inside the Side High Ground
+  inside.x.back() = -3.5;
   inside.y.back() = -2.0;
   const auto grid = make_grid(field_shapes());
   for (const auto & route : {near, inside}) {
@@ -466,5 +459,5 @@ TEST(PlannedRoute, UnassignedAndUnknownInputsSendNothing)
   EXPECT_FALSE(route.goal());
 }
 
-}  // namespace
-}  // namespace thornbots_nav
+}
+}

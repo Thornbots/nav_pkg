@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The match route driven on Nav2 plans, with the fixed route as fallback; see README.md.
-// ROS-free: the caller sends the requests and brings back the replies.
-
 #pragma once
 
 #include <cstddef>
@@ -29,17 +26,15 @@
 namespace thornbots_nav
 {
 
-// Defaults live in config/nav2.yaml.
 struct PlannedParams
 {
-  double corner_tolerance{0.0};  // m from a corner where the next leg may start
-  double plan_timeout{0.0};      // s to wait for a reply
-  double retry_period{0.0};      // s between requests that failed
-  double fallback_delay{0.0};    // s without a planned route before the fixed one
-  double pose_timeout{0.0};      // s a pose stays valid
+  double corner_tolerance{0.0};  // m
+  double plan_timeout{0.0};      // s
+  double retry_period{0.0};      // s
+  double fallback_delay{0.0};    // s
+  double pose_timeout{0.0};      // s
 };
 
-// Throws std::invalid_argument unless all are finite and > 0.
 void validate(const PlannedParams & params);
 
 struct PlanRequest
@@ -52,36 +47,27 @@ struct PlanRequest
 class PlannedRoute
 {
 public:
-  // kHold: no checked goal, so stay here. The MCB would drive on to its last goal.
+  // kHold sends the robot's own position: with no goal the MCB drives on to its last one.
   enum class Source {kNone, kPlan, kLastGoal, kFixed, kHold};
 
-  // Drives between the first and last waypoint of `route`; the others are only for the
-  // fixed fallback. Validates; throws std::invalid_argument.
   PlannedRoute(RouteParams route, LegParams legs, PlannedParams params);
 
-  // The held team's field. Without one the fixed route runs unchecked, as planner:=fixed.
   void set_map(FieldGrid grid);
   std::optional<bool> is_blue() const {return mission_.is_blue();}
 
   void on_ref_sys(int robot_id, bool is_blue, double hp, int game_stage);
-  // `now` is on poll()'s clock.
   void on_pose(double x, double y, double now);
 
-  // Call at the publish rate: updates goal(), and returns a request to send if one is due.
   std::optional<PlanRequest> poll(double now);
 
-  // A reply to any request but the latest is ignored. True if the plan is now driven.
   bool on_plan(std::uint64_t id, const std::vector<Point> & path);
   void on_plan_failed(std::uint64_t id, const std::string & why);
 
-  // What poll() decided to send; empty means send nothing.
   std::optional<Point> goal() const {return goal_;}
   Source source() const {return source_;}
   int direction() const {return mission_.direction();}
   const std::vector<Point> & legs() const {return legs_;}
-  // No goal, and no destination to hold short of.
   bool stuck() const {return !goal_ && mission_.off_route();}
-  // Why there is no planned route, or why the last one was dropped.
   const std::string & problem() const {return problem_;}
 
 private:
@@ -93,7 +79,7 @@ private:
 
   PlannedParams p_;
   LegParams leg_params_;
-  RouteCore mission_;  // which end to drive to
+  RouteCore mission_;
   RouteCore fixed_;
   std::optional<LegPlanner> planner_;
 
@@ -121,4 +107,4 @@ private:
   std::string problem_;
 };
 
-}  // namespace thornbots_nav
+}

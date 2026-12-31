@@ -39,7 +39,7 @@ RouteParams ends_of(const RouteParams & route)
   p.join_anywhere = true;
   return p;
 }
-}  // namespace
+}
 
 void validate(const PlannedParams & p)
 {
@@ -81,7 +81,6 @@ void PlannedRoute::on_pose(double x, double y, double now)
   fixed_.on_pose(x, y);
 }
 
-// Also makes the reply to any request still out stale.
 void PlannedRoute::drop_plan(const std::string & why)
 {
   ++id_;
@@ -105,7 +104,6 @@ std::optional<PlanRequest> PlannedRoute::poll(double now)
     no_goal_since_.reset();
     return std::nullopt;
   }
-  // Legs are safe only from where the robot is.
   pose_lost_ = now - pose_time_ > p_.pose_timeout;
   if (pose_lost_) {
     problem_ = "the robot's pose stopped arriving";
@@ -140,8 +138,7 @@ void PlannedRoute::follow_plan()
   if (legs_.empty()) {
     return;
   }
-  // Legs were planned with leg_margin from anywhere within corner_slack; half of it is
-  // left for what the grid rounds away.
+  // The grid may round away up to half the margin the legs were planned with.
   const double margin = leg_params_.leg_margin / 2;
   const double to_corner = distance(*robot_, legs_[leg_]);
   if (leg_ + 1 < legs_.size() && to_corner <= p_.corner_tolerance) {
@@ -236,7 +233,6 @@ void PlannedRoute::choose_goal(double now)
   }
 }
 
-// A goal from before this process started is unknown, and the first plan takes longer.
 void PlannedRoute::hold(double now)
 {
   if (!no_goal_since_) {
@@ -253,4 +249,4 @@ void PlannedRoute::hold(double now)
   source_ = Source::kHold;
 }
 
-}  // namespace thornbots_nav
+}

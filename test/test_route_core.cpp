@@ -28,13 +28,13 @@ namespace
 constexpr int kInGame = 4;
 constexpr int kPreGame = 2;
 constexpr int kEndGame = 5;
-constexpr int kId = 7;  // any nonzero robot_id
+constexpr int kId = 7;
 constexpr double kFull = 400.0;
 constexpr double kBand = 280.0;  // between retreat (221) and advance (396)
 constexpr double kLow = 200.0;
 constexpr double kDoorwayY = -0.55;
 
-// Same values as config/route.yaml.
+// Keep equal to config/route.yaml.
 RouteParams route_params()
 {
   RouteParams p;
@@ -48,8 +48,6 @@ RouteParams route_params()
   return p;
 }
 
-// Delivers a pose and a REF_SYS, as the node's two callbacks would. The pose
-// goes first so the new HP is judged against the new position, not a stale one.
 void feed(
   RouteCore & core, double x, double y, double hp = kFull, int stage = kInGame,
   bool blue = false)
@@ -63,7 +61,6 @@ std::size_t index_of(const RouteCore & core)
   return core.goal().value().index;
 }
 
-// Drives a red robot in game along the route up to waypoint `index`.
 void drive_out_to(RouteCore & core, std::size_t index)
 {
   const auto p = route_params();
@@ -103,7 +100,7 @@ TEST(RouteCore, UnassignedPacketKeepsTeamHpAndStage)
   core.on_ref_sys(0, false, 0.0, 0);
   EXPECT_DOUBLE_EQ(core.goal()->x, 5.25);
   EXPECT_EQ(core.direction(), 1);
-  core.on_pose(5.25, kDoorwayY);  // still in game, so arrival advances
+  core.on_pose(5.25, kDoorwayY);
   EXPECT_EQ(index_of(core), 2u);
 }
 
@@ -111,14 +108,14 @@ TEST(RouteCore, FirstAssignedTeamIsHeld)
 {
   RouteCore core(route_params());
   feed(core, 5.25, -3.0, kFull, kInGame, true);
-  drive_out_to(core, 0);  // feeds assigned red packets
+  drive_out_to(core, 0);
   EXPECT_DOUBLE_EQ(core.goal()->x, 5.25);
 }
 
 TEST(RouteCore, StartsAtHomeOutbound)
 {
   RouteCore core(route_params());
-  feed(core, 0.0, 0.0, kFull, kPreGame);  // far from H
+  feed(core, 0.0, 0.0, kFull, kPreGame);
   const auto goal = core.goal().value();
   EXPECT_EQ(goal.index, 0u);
   EXPECT_DOUBLE_EQ(goal.x, -5.25);
@@ -129,15 +126,15 @@ TEST(RouteCore, StartsAtHomeOutbound)
 TEST(RouteCore, RedOutboundUsesPerWaypointTolerances)
 {
   RouteCore core(route_params());
-  feed(core, -4.80, -3.0);  // 0.45 m from H, inside 0.5
+  feed(core, -4.80, -3.0);
   EXPECT_EQ(index_of(core), 1u);
 
-  feed(core, -5.25, kDoorwayY - 0.06);  // doorway alignment needs 0.05
+  feed(core, -5.25, kDoorwayY - 0.06);
   EXPECT_EQ(index_of(core), 1u);
   feed(core, -5.25, kDoorwayY - 0.04);
   EXPECT_EQ(index_of(core), 2u);
 
-  feed(core, -2.40 + 0.21, kDoorwayY);  // doorway needs 0.2
+  feed(core, -2.40 + 0.21, kDoorwayY);
   EXPECT_EQ(index_of(core), 2u);
   feed(core, -2.40 + 0.19, kDoorwayY);
   EXPECT_EQ(index_of(core), 3u);
@@ -151,7 +148,7 @@ TEST(RouteCore, AdvancesOneStepPerUpdate)
 {
   RouteCore core(route_params());
   feed(core, -5.25, -3.0);
-  EXPECT_EQ(index_of(core), 1u);  // not 2, although H and 1 are 2.4 m apart
+  EXPECT_EQ(index_of(core), 1u);
 }
 
 TEST(RouteCore, BlueMirrorsX)
@@ -166,7 +163,6 @@ TEST(RouteCore, BlueMirrorsX)
   EXPECT_EQ(index_of(core), 3u);
   EXPECT_DOUBLE_EQ(core.goal()->x, 0.0);
 
-  // Red coordinates do not count as arrival, or as the route, for blue.
   RouteCore red_pose(route_params());
   feed(red_pose, -5.25, -3.0, kFull, kInGame, true);
   EXPECT_TRUE(red_pose.off_route());
@@ -197,7 +193,7 @@ TEST(RouteCore, ReturningHomeIsAllowedInAnyStage)
 {
   RouteCore core(route_params());
   drive_out_to(core, 3);
-  feed(core, 0.0, -2.4, kLow, kEndGame);  // retreat: 3 -> 2
+  feed(core, 0.0, -2.4, kLow, kEndGame);
   EXPECT_EQ(index_of(core), 2u);
   feed(core, -2.4, kDoorwayY, kLow, kEndGame);
   EXPECT_EQ(index_of(core), 1u);
@@ -209,10 +205,10 @@ TEST(RouteCore, HeadingOutAgainWaitsForTheGame)
 {
   RouteCore core(route_params());
   drive_out_to(core, 1);
-  feed(core, -5.25, kDoorwayY, kLow, kInGame);  // retreat, arrive at 1 -> 0
+  feed(core, -5.25, kDoorwayY, kLow, kInGame);
   feed(core, -5.25, -3.0, kLow, kInGame);
   EXPECT_EQ(index_of(core), 0u);
-  feed(core, -5.25, -3.0, kFull, kEndGame);  // healed, but not in game
+  feed(core, -5.25, -3.0, kFull, kEndGame);
   EXPECT_EQ(index_of(core), 0u);
   EXPECT_EQ(core.direction(), -1);
   feed(core, -5.25, -3.0, kFull, kInGame);
@@ -223,10 +219,10 @@ TEST(RouteCore, HeadingOutAgainWaitsForTheGame)
 TEST(RouteCore, SecondGameStartsFromHomeThroughTheDoorway)
 {
   RouteCore core(route_params());
-  drive_out_to(core, 3);  // game 1 ends holding at the pipes point, full HP
+  drive_out_to(core, 3);
   feed(core, 0.0, -2.4, kFull, kEndGame);
   feed(core, -5.25, -3.0, kFull, 0);
-  EXPECT_EQ(index_of(core), 3u);  // neither stage says a new game is coming
+  EXPECT_EQ(index_of(core), 3u);
   for (const int stage : {1, 2, 3}) {
     feed(core, -5.25, -3.0, kFull, stage);
     EXPECT_EQ(index_of(core), 0u);
@@ -242,7 +238,7 @@ TEST(RouteCore, SecondGameResetsAReturningRoute)
 {
   RouteCore core(route_params());
   drive_out_to(core, 3);
-  feed(core, 0.0, -2.4, kLow);  // game 1 ends while returning, still far from home
+  feed(core, 0.0, -2.4, kLow);
   ASSERT_EQ(core.direction(), -1);
   feed(core, -5.25, -3.0, kBand, kPreGame);
   EXPECT_EQ(core.direction(), 1);
@@ -262,8 +258,8 @@ TEST(RouteCore, RefereeDropoutInGameKeepsTheRoute)
   RouteCore core(route_params());
   drive_out_to(core, 1);
   ASSERT_EQ(index_of(core), 2u);
-  core.on_ref_sys(0, false, 0.0, kPreGame);  // unassigned
-  feed(core, -4.0, kDoorwayY, kFull, 0);  // assigned, but no game status yet
+  core.on_ref_sys(0, false, 0.0, kPreGame);
+  feed(core, -4.0, kDoorwayY, kFull, 0);
   EXPECT_EQ(index_of(core), 2u);
   feed(core, -4.0, kDoorwayY);
   EXPECT_EQ(index_of(core), 2u);
@@ -273,14 +269,14 @@ TEST(RouteCore, RefereeDropoutInGameKeepsTheRoute)
 TEST(RouteCore, HysteresisBandKeepsDirection)
 {
   RouteCore core(route_params());
-  feed(core, -5.25, -3.0, kBand);  // outbound stays outbound
+  feed(core, -5.25, -3.0, kBand);
   EXPECT_EQ(core.direction(), 1);
 
   feed(core, -5.25, -3.0, kLow);
   EXPECT_EQ(core.direction(), -1);
-  feed(core, -5.25, -3.0, kBand);  // returning stays returning
+  feed(core, -5.25, -3.0, kBand);
   EXPECT_EQ(core.direction(), -1);
-  feed(core, -5.25, -3.0, 390.0);  // still <= 0.99 * 400
+  feed(core, -5.25, -3.0, 390.0);
   EXPECT_EQ(core.direction(), -1);
   feed(core, -5.25, -3.0, 397.0);
   EXPECT_EQ(core.direction(), 1);
@@ -301,20 +297,20 @@ TEST(RouteCore, RetreatFromPipesPointRetracesThePath)
   EXPECT_EQ(index_of(core), 0u);
   EXPECT_DOUBLE_EQ(core.goal()->y, -3.0);
 
-  feed(core, -5.25, -3.0, kLow);  // stays home
+  feed(core, -5.25, -3.0, kLow);
   EXPECT_EQ(index_of(core), 0u);
 }
 
 TEST(RouteCore, RetreatMidLegGoesBackToTheWaypointJustLeft)
 {
   RouteCore core(route_params());
-  drive_out_to(core, 1);  // now heading for 2
+  drive_out_to(core, 1);
   ASSERT_EQ(index_of(core), 2u);
-  feed(core, -4.0, kDoorwayY, kLow);  // mid-leg, hurt
-  EXPECT_EQ(index_of(core), 1u);  // not 0: no cutting the corner
+  feed(core, -4.0, kDoorwayY, kLow);
+  EXPECT_EQ(index_of(core), 1u);
   EXPECT_EQ(core.direction(), -1);
 
-  feed(core, -4.0, kDoorwayY, kFull);  // healed mid-leg: resume toward 2
+  feed(core, -4.0, kDoorwayY, kFull);
   EXPECT_EQ(core.direction(), 1);
   EXPECT_EQ(index_of(core), 2u);
 }
@@ -327,23 +323,22 @@ TEST(RouteCore, RetreatBeforeLeavingHomeStaysHome)
   EXPECT_EQ(core.direction(), -1);
 }
 
-// A replacement for a node that died mid-game: its first pose can be anywhere.
 struct Join {double x, y, hp; std::size_t target; int direction;};
 
 TEST(RouteCore, RestartedMidGameJoinsTheRouteWhereItIs)
 {
   const Join cases[] = {
-    {-5.25, -3.0, kFull, 1, 1},          // home
-    {-5.25, -1.8, kFull, 1, 1},          // leg 0-1
-    {-4.0, kDoorwayY, kFull, 2, 1},      // before the doorway: not back to 0
+    {-5.25, -3.0, kFull, 1, 1},
+    {-5.25, -1.8, kFull, 1, 1},
+    {-4.0, kDoorwayY, kFull, 2, 1},
     {-4.0, kDoorwayY, kLow, 1, -1},
     {-4.0, kDoorwayY, kBand, 2, 1},
-    {-3.8, kDoorwayY + 0.06, kFull, 1, 1},  // too wide for the doorway: line up at 1 again
-    {-2.4, kDoorwayY + 0.1, kFull, 3, 1},  // arrived at 2
+    {-3.8, kDoorwayY + 0.06, kFull, 1, 1},
+    {-2.4, kDoorwayY + 0.1, kFull, 3, 1},
     {-2.4, kDoorwayY + 0.1, kLow, 1, -1},
-    {-1.2, -1.475, kFull, 3, 1},         // leg 2-3
+    {-1.2, -1.475, kFull, 3, 1},
     {-1.2, -1.475, kLow, 2, -1},
-    {0.0, -2.4, kFull, 3, 1},            // holding at the pipes point
+    {0.0, -2.4, kFull, 3, 1},
     {0.0, -2.4, kLow, 2, -1},
   };
   for (const bool blue : {false, true}) {
@@ -361,24 +356,21 @@ TEST(RouteCore, RestartedMidGameJoinsTheRouteWhereItIs)
 TEST(RouteCore, RestartedOffTheRouteSendsNoGoalUntilOnIt)
 {
   RouteCore core(route_params());
-  feed(core, -2.4, -3.0);  // walls between here and every waypoint
+  feed(core, -2.4, -3.0);
   EXPECT_FALSE(core.goal());
   EXPECT_TRUE(core.off_route());
-  feed(core, -3.8, kDoorwayY + 0.15);  // beside the doorway leg
+  feed(core, -3.8, kDoorwayY + 0.15);
   EXPECT_FALSE(core.goal());
-  feed(core, -2.4, kDoorwayY);  // the MCB reached the goal it held
+  feed(core, -2.4, kDoorwayY);
   EXPECT_FALSE(core.off_route());
   EXPECT_EQ(index_of(core), 3u);
-  feed(core, -2.4, -3.0);  // once joined, being pushed off changes nothing
+  feed(core, -2.4, -3.0);
   EXPECT_EQ(index_of(core), 3u);
 }
 
-// From every pose that joins, the straight line to the target stays within the poses the
-// route produces between those waypoints, for both teams.
 TEST(RouteCore, JoiningNeverLeavesTheRoute)
 {
   const auto p = route_params();
-  // Distance to leg a-b allowed at fraction s of the way from the disc at a to the point b.
   const auto inside = [&p](double x, double y, std::size_t a, std::size_t b) {
       for (int k = 0; k <= 2000; ++k) {
         const double s = k / 2000.0;
@@ -413,7 +405,7 @@ TEST(RouteCore, JoiningNeverLeavesTheRoute)
 TEST(RouteCore, RestartedAfterTheGameStillStartsTheNextOneAtHome)
 {
   RouteCore core(route_params());
-  feed(core, 0.0, -2.4, kFull, kEndGame);  // joins at the pipes point
+  feed(core, 0.0, -2.4, kFull, kEndGame);
   EXPECT_EQ(index_of(core), 3u);
   feed(core, -5.25, -3.0, kFull, 1);
   EXPECT_EQ(index_of(core), 0u);
@@ -501,7 +493,7 @@ TEST(RouteParamsValidation, RejectsBadHpRatios)
   p.retreat_hp_ratio = 0.0;
   EXPECT_THROW(validate(p), std::invalid_argument);
   p = route_params();
-  p.retreat_hp_ratio = 0.99;  // not below advance
+  p.retreat_hp_ratio = 0.99;
   EXPECT_THROW(validate(p), std::invalid_argument);
   p = route_params();
   p.retreat_hp_ratio = 0.995;
@@ -510,7 +502,7 @@ TEST(RouteParamsValidation, RejectsBadHpRatios)
   p.advance_hp_ratio = 1.01;
   EXPECT_THROW(validate(p), std::invalid_argument);
   p = route_params();
-  p.advance_hp_ratio = 1.0;  // allowed: <= 1
+  p.advance_hp_ratio = 1.0;
   EXPECT_NO_THROW(validate(p));
 }
 
@@ -521,5 +513,5 @@ TEST(RouteParamsValidation, ConstructorThrowsOnBadInput)
   EXPECT_THROW(RouteCore{p}, std::invalid_argument);
 }
 
-}  // namespace
-}  // namespace thornbots_nav
+}
+}

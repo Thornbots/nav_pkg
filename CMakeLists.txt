@@ -22,7 +22,6 @@ find_package(std_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(dji_serial_bridge REQUIRED)
 
-# Pure logic (no rclcpp), unit-tested standalone.
 add_library(route_core STATIC
   src/leg_planner.cpp src/planned_route.cpp src/route_core.cpp src/square_core.cpp)
 target_compile_features(route_core PUBLIC cxx_std_17)
@@ -54,7 +53,6 @@ if(BUILD_TESTING)
   ament_add_gtest(test_planned_route test/test_planned_route.cpp TIMEOUT 180)
   target_link_libraries(test_planned_route route_core)
 
-  # Launch-file lint; see setup.cfg for why the anyio plugin is disabled.
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(thornbots_nav_pytest test TIMEOUT 240
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}

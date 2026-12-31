@@ -12,9 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Nav2's planner server and its lifecycle manager in one process; see README.md. Either one
-// dying ends both, and so does a planner that stays inactive, so that a respawn retries.
-
 #include <chrono>
 #include <exception>
 #include <memory>
@@ -31,8 +28,7 @@
 
 int main(int argc, char ** argv)
 {
-  // The costmap will not activate without a robot pose, which on the robot can be minutes
-  // away. Every request carries its own start, so give it a fixed one on private topics.
+  // The costmap will not activate without a robot pose. Requests carry their own start: fake one.
   std::vector<const char *> args(argv, argv + argc);
   for (const char * arg : {"--ros-args", "-r", "/tf:=/planning/tf",
       "-r", "/tf_static:=/planning/tf_static", "--"})
@@ -59,11 +55,9 @@ int main(int argc, char ** argv)
       std::make_shared<nav2_planner::PlannerServer>(named("planner_server"));
     const auto manager = std::make_shared<nav2_lifecycle_manager::LifecycleManager>(
       named("lifecycle_manager_planner"));
-    // The manager calls the planner's services, so each has its own executor.
     rclcpp::executors::SingleThreadedExecutor planner_executor;
     planner_executor.add_node(planner->get_node_base_interface());
-    // The manager gives up on a failed bringup without exiting. Longer than its own 10 s of
-    // reconnecting after a lost bond.
+    // Longer than the manager's own 10 s of reconnecting after a lost bond.
     int inactive_s = 0;
     const auto watchdog = planner->create_wall_timer(
       std::chrono::seconds(1), [&]() {

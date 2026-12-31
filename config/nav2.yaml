@@ -1,13 +1,8 @@
-# planner:=nav2 only; README.md, "Nav2 planner". route.yaml still gives the two ends of the
-# route, the HP rules and the fallback route. Lengths are metres.
 waypoint_nav:
   ros__parameters:
-    # Chassis. The 0.60 m square may be off square by the firmware's 0.06 rad while it
-    # travels, and spins at a goal.
+    # m; the 0.60 m chassis plus 0.06 rad of firmware heading error
     half_width_m: 0.32
     spin_radius_m: 0.42
-    # Clearances. The rules let the field differ by 10%, so the 0.915 m doorway may be
-    # 0.82 m, which leaves 0.09 m a side for these, for control error and for the grid.
     leg_margin_m: 0.04         # least beside a leg
     spin_margin_m: 0.02        # least around a goal
     comfort_margin_m: 0.12     # legs closer than this cost more

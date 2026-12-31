@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A stand-in for the red planning map and for NavFn, so these tests need no other package.
-
 #pragma once
 
 #include <algorithm>
@@ -40,7 +38,7 @@ struct Rect
   double x0, y0, x1, y1;
 };
 
-// How far each side of both doorways moves in. The nominal gap is 0.915 m (0.90 m drawn).
+// m each side of both doorways moves in.
 struct Doorway
 {
   double wall{0.0};
@@ -84,7 +82,7 @@ inline FieldGrid make_grid(const std::vector<Rect> & shapes, bool blue = false)
   return FieldGrid(kRes, kOrigin, kWidth, kHeight, blocked);
 }
 
-// Same values as config/nav2.yaml.
+// Keep equal to config/nav2.yaml.
 inline LegParams leg_params()
 {
   LegParams p;
@@ -106,7 +104,7 @@ inline PlannedParams planned_params()
   return {0.2, 1.0, 0.3, 1.0, 0.5};
 }
 
-// Same values as config/route.yaml.
+// Keep equal to config/route.yaml.
 inline RouteParams match_route()
 {
   RouteParams p;
@@ -120,7 +118,6 @@ inline RouteParams match_route()
   return p;
 }
 
-// Dijkstra over cells the inflated square fits, dearer near obstacles, as the costmap is.
 inline std::vector<Point> plan(const FieldGrid & grid, const Point & from, const Point & to)
 {
   const int w = static_cast<int>(kWidth), h = static_cast<int>(kHeight);
@@ -171,4 +168,4 @@ inline std::vector<Point> plan(const FieldGrid & grid, const Point & from, const
   return {};
 }
 
-}  // namespace thornbots_nav
+}
