@@ -23,8 +23,7 @@ namespace thornbots_nav
 
 namespace
 {
-// A hold moves with the robot only this far past where it was chosen: after a pose jump, driving back could cross a
-// wall. Pose drift and braking stay inside it.
+// Past its leg to the hold: braking and pose drift stay inside, a pose jump may not.
 constexpr double kHoldReach = 0.5;  // m
 // So the poll after the first without a goal holds: a normal reply has arrived by then.
 constexpr double kHoldDelay = 0.05;  // s
@@ -97,7 +96,7 @@ std::optional<PlanRequest> PlannedRoute::poll(double now)
 {
   goal_.reset();
   source_ = Source::kNone;
-  no_room_ = false;
+  no_hold_ = false;
   const auto target = mission_.goal();
   if (!target) {
     if (mission_.off_route()) {
@@ -242,6 +241,11 @@ void PlannedRoute::hold(double now)
     if (sent_) {
       goal_ = sent_;
       source_ = Source::kFixed;
+    } else {
+      no_hold_ = true;
+      if (!pose_lost_) {
+        problem_ = "no planning map, and the robot is not on the fixed route";
+      }
     }
     return;
   }
@@ -259,7 +263,8 @@ void PlannedRoute::hold(double now)
       hold_ = room;
       hold_reach_ = distance(*robot_, *room) + kHoldReach;
     } else if (!sent_) {
-      no_room_ = true;  // The MCB has no goal from us, so an idle robot stays still.
+      // The MCB may still have an older process's goal; only re-engaging auto-drive clears it.
+      no_hold_ = true;
       return;
     } else if (strayed) {
       hold_ = robot_;

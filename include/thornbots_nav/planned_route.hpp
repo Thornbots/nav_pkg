@@ -67,7 +67,7 @@ public:
   Source source() const {return source_;}
   int direction() const {return mission_.direction();}
   const std::vector<Point> & legs() const {return legs_;}
-  bool stuck() const {return !goal_ && (no_room_ || mission_.off_route());}
+  bool stuck() const {return !goal_ && (no_hold_ || mission_.off_route());}
   const std::string & problem() const {return problem_;}
 
 private:
@@ -102,7 +102,7 @@ private:
   std::optional<double> no_goal_since_;
   std::optional<Point> hold_;
   double hold_reach_{0.0};  // m
-  bool no_room_{false};
+  bool no_hold_{false};
 
   std::optional<Point> goal_;
   Source source_{Source::kNone};

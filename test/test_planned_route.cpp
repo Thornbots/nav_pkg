@@ -425,6 +425,46 @@ TEST(PlannedRoute, HoldsAtTheFirstGoalOnlyWithRoom)
   EXPECT_TRUE(run.route.stuck());
 }
 
+TEST(PlannedRoute, AHoldPrefersAClearerLegToARoomierPoint)
+{
+  const LegPlanner planner(leg_params(), make_grid(field_shapes()));
+  for (const Point robot : {Point{-5.53, 3.54}, Point{-5.36, 3.57}, Point{-5.12, 3.54}}) {
+    const auto hold = planner.hold_point(robot, std::nullopt, 0.0);
+    ASSERT_TRUE(hold);
+    EXPECT_TRUE(planner.can_spin(*hold));
+    EXPECT_TRUE(planner.leg_clear(robot, *hold, leg_params().leg_margin)) << robot.x;
+  }
+}
+
+TEST(PlannedRoute, WithoutAMapOffTheRouteItSaysWhyItSendsNothing)
+{
+  Drive run({-3.0, 3.0}, {}, false);
+  for (int i = 0; i < 30; ++i) {
+    run.tick();
+    ASSERT_FALSE(run.route.goal());
+    EXPECT_TRUE(run.route.stuck());
+    EXPECT_EQ(run.route.problem(), "no planning map, and the robot is not on the fixed route");
+  }
+}
+
+TEST(PlannedRoute, AHoldBehindAWallIsChosenAgain)
+{
+  Drive run({-2.6, 1.7});
+  run.nav2_alive = false;
+  run.moving = false;
+  for (int i = 0; i < 15; ++i) {
+    run.tick();
+  }
+  ASSERT_EQ(run.route.source(), Source::kHold);
+  const Point before = *run.route.goal();
+  run.robot = {-2.3, 1.6};
+  ASSERT_LT(distance(run.robot, before), 0.5) << "near enough to keep the hold";
+  ASSERT_FALSE(run.checker.leg_clear(run.robot, before, 0.0));
+  run.tick();
+  ASSERT_EQ(run.route.source(), Source::kHold);
+  EXPECT_TRUE(run.checker.leg_clear(run.robot, *run.route.goal(), 0.0));
+}
+
 TEST(PlannedRoute, WithoutAMapALostPoseKeepsTheFixedGoal)
 {
   Drive run(kHome, {}, false);

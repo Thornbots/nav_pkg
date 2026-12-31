@@ -84,12 +84,16 @@ It replans only for a new destination, a new game, or a leg no longer clear from
 | No map, `route:=square`, or `goal_frame` not `map` | fixed route |
 
 **Holding** logs `HOLDING POSITION` and sends the nearest point the robot can reach in a straight clear line
-and spin at: with `hold_spin_margin_m` around it if one is within 1.5 m, else `spin_margin_m` within 3 m. **The
-robot may drive that far before it stops and spins.** If there is none, for example with the pose deep inside
-a wall:
+and spin at. It keeps `leg_margin_m` beside that line if any point allows it, and prefers `hold_spin_margin_m`
+around a point within 1.5 m over `spin_margin_m` within 3 m. **The robot may drive that far before it stops and
+spins.** If there is none, for example with the pose deep inside a wall:
 
-- No goal sent yet: sends nothing and logs `NO NAV_GOAL`. An idle robot stays still.
+- No goal sent yet: sends nothing and logs `NO NAV_GOAL`. **The MCB may still drive to a goal from an earlier
+  `waypoint_nav`**: before restarting it, move the right switch out of up, or reboot the MCB.
 - Otherwise: sends the robot's own position, **where the spin has no wall check**.
+
+To see a hold on a robot, use [`scripts/hold_test.sh`](scripts/hold_test.sh) as in
+[ROBOT_TESTS](../docs/ROBOT_TESTS.md#nav2-holds).
 
 The map is static: other robots are not avoided.
 

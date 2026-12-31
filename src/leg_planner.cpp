@@ -283,8 +283,8 @@ std::optional<Point> LegPlanner::hold_point(
   }
   std::sort(
     open.begin(), open.end(), [](const auto & a, const auto & b) {return a.first < b.first;});
-  for (const bool roomy : {true, false}) {
-    for (const double least : {p_.leg_margin, 0.0}) {
+  for (const double least : {p_.leg_margin, 0.0}) {
+    for (const bool roomy : {true, false}) {
       for (const auto & [d, q] : open) {
         if (roomy && d > kHoldRoomReach) {
           break;
