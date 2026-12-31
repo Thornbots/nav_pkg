@@ -90,6 +90,7 @@ inline LegParams leg_params()
   p.spin_radius = 0.42;
   p.leg_margin = 0.04;
   p.spin_margin = 0.02;
+  p.hold_spin_margin = 0.10;
   p.comfort_margin = 0.12;
   p.corner_slack = 0.05;
   p.corner_cost = 1.0;

@@ -43,6 +43,8 @@ public:
   double square(const Point & p) const;
   double round(const Point & p) const;
   double resolution() const {return resolution_;}
+  // Centre of the cell under p: distances are exact there.
+  Point centre(const Point & p) const;
 
   static constexpr double kReach = 1.0;  // m
 
@@ -62,6 +64,7 @@ struct LegParams
   double spin_radius{0.0};
   double leg_margin{0.0};
   double spin_margin{0.0};
+  double hold_spin_margin{0.0};
   double comfort_margin{0.0};
   double corner_slack{0.0};
   double corner_cost{0.0};
@@ -94,6 +97,9 @@ public:
 
   std::optional<Point> usable_goal(const Point & p) const;
   std::optional<Point> usable_start(const Point & robot) const;
+  // Nearest point to stop and spin at. The robot may first coast `coast` m towards `heading`.
+  std::optional<Point> hold_point(
+    const Point & robot, const std::optional<Point> & heading, double coast) const;
 
   std::vector<Point> legs(
     const Point & robot, const std::optional<Point> & previous,
@@ -106,6 +112,7 @@ private:
     const std::vector<Point> & path, std::size_t first, std::size_t last, double side) const;
   std::vector<Point> shortest(
     const std::vector<Point> & nodes, const std::optional<Point> & previous) const;
+  bool has_room(const Point & p, double spin_margin) const;
   template<typename Usable>
   std::optional<Point> nearest(const Point & p, Usable usable) const;
   Point slack_point(const Point & corner, int i) const;

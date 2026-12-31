@@ -38,6 +38,7 @@ ament_target_dependencies(nav2_planner_host
   rclcpp geometry_msgs lifecycle_msgs nav2_lifecycle_manager nav2_planner tf2_ros)
 
 install(TARGETS waypoint_nav nav2_planner_host DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/hold_test.sh DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)

@@ -166,6 +166,7 @@ private:
     legs.spin_radius = number("spin_radius_m");
     legs.leg_margin = number("leg_margin_m");
     legs.spin_margin = number("spin_margin_m");
+    legs.hold_spin_margin = number("hold_spin_margin_m");
     legs.comfort_margin = number("comfort_margin_m");
     legs.corner_slack = number("corner_slack_m");
     legs.corner_cost = number("corner_cost_m");
