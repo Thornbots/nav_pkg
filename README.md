@@ -110,3 +110,7 @@ new square. Under RMUL 3v3 referee data the firmware still holds the robot befor
   safe leg.
 - `src/nav2_planner_host.cpp`: requests carry their start and the costmap gets a fixed pose on
   `/planning/tf`, so Nav2 never waits for localization.
+
+## Licence
+
+[GPL 3.0](LICENSE) or later.
