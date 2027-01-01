@@ -1,0 +1,16 @@
+[package]
+name = "thornbots_nav_nodes"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+rclrs = "=0.8.0"
+ros-env = "=0.3.0"
+thornbots_ros = { path = "../../ros2_dji_serial_bridge/rust/thornbots_ros" }
+yaml-rust2 = { version = "0.13", default-features = false }
+
+[profile.release]
+debug = 1

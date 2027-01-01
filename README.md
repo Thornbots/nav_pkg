@@ -18,8 +18,8 @@ ros2 topic echo /dji_serial_bridge/nav_goal
 colcon test --packages-select thornbots_nav && colcon test-result --verbose
 ```
 
-Nodes: `waypoint_nav` (routes, NAV_GOAL); `nav2_planner_host` (Nav2 `planner_server` and its lifecycle
-manager in one process; exits after 20 s inactive so the launch restarts it).
+Nodes: `waypoint_nav` (Rust: routes, NAV_GOAL); `nav2_planner_host` (C++, because it hosts Nav2's own classes:
+`planner_server` and its lifecycle manager in one process; exits after 20 s inactive so the launch restarts it).
 
 The `pipes` route sends no goal until a REF_SYS with nonzero `robot_id` and a pose arrive. **`square`
 drives on the first pose, with no referee.**
@@ -95,7 +95,7 @@ spins.** If there is none, for example with the pose deep inside a wall:
 To see a hold on a robot, use [`scripts/hold_test.sh`](scripts/hold_test.sh) as in
 [ROBOT_TESTS](../docs/ROBOT_TESTS.md#nav2-holds).
 
-The map is static: other robots are not avoided.
+The map is static: other robots are not avoided. Its image must be an 8-bit PGM (P5 or P2, white level 255).
 
 ## Square test route
 
@@ -108,13 +108,13 @@ new square. Under RMUL 3v3 referee data the firmware still holds the robot befor
 - **Sending nothing doesn't stop the robot**: the MCB drives on to its last goal, however old. Hence `nav2`
   holds; `fixed` off-route or without a pose sends nothing or repeats its goal.
 - `config/route.yaml`: 0.05 m at the second waypoint lines up the doorway; looser clips its walls.
-- `src/route_core.cpp` `on_leg`: don't widen where the route may be joined; the doorway has no margin.
+- `rust/src/route_core.rs` `on_leg`: don't widen where the route may be joined; the doorway has no margin.
 - `config/nav2.yaml` clearances: the field may differ by 10%, so the 0.915 m doorway may be 0.82 m; tests
   move either side in.
 - `config/nav2.yaml` `footprint` must equal `half_width_m + leg_margin_m`.
 - `config/nav2.yaml` `plan_timeout_s`, `fallback_delay_s`: shorter turns one slow reply into a
   hold. Planning time on the Orin with YOLO is unmeasured.
-- `src/leg_planner.cpp` `kGapCornerSpacing`: trying every corner beside a narrow gap stalled `waypoint_nav`
+- `rust/src/leg_planner.rs` `GAP_CORNER_SPACING`: trying every corner beside a narrow gap stalled `waypoint_nav`
   up to 0.3 s. The spacing costs blue 1-2 cm in the doorway: 4.8-5.5 cm at the closest in the simulator,
   5.6-7.5 cm without it, 8.2-8.5 cm on the fixed route.
 - `config/nav2.yaml` `half_width_m`: the simulator's robot is 0.33 m from centre to side, 1 cm more.

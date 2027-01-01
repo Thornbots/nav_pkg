@@ -11,33 +11,14 @@
 // GNU General Public License for more details.
 //
 // You should have received a copy of the GNU General Public License
-// along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-#pragma once
+//! ROS-free cores of the navigation node.
 
-#include <cstddef>
-#include <optional>
+pub mod leg_planner;
+pub mod planned_route;
+pub mod planning_map;
+pub mod route_core;
+pub mod square_core;
 
-#include "thornbots_nav/route_core.hpp"
-
-namespace thornbots_nav
-{
-
-class SquareCore
-{
-public:
-  SquareCore(double side_m, double tolerance_m);
-
-  void on_pose(double x, double y);
-
-  std::optional<Goal> goal() const;
-
-private:
-  double side_;
-  double tolerance_;
-  std::optional<double> x0_, y0_;
-  double x_{0.0}, y_{0.0};
-  std::size_t target_{1};
-};
-
-}
+#[cfg(test)]
+mod field;
