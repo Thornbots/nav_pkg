@@ -1,7 +1,8 @@
 # Test data
 
 `nav2_paths.txt` holds six paths from the real Nav2 planner (`nav2_planner_host`).
-`RealNav2PathsGiveTheSameLegsForLittleWork` in [`test_leg_planner.cpp`](../test_leg_planner.cpp) reads it.
+`real_nav2_paths_give_the_same_legs_for_little_work` in
+[`leg_planner/tests.rs`](../../rust/src/leg_planner/tests.rs) reads it.
 Each path has three lines:
 
 1. Its name, starting with the team.
